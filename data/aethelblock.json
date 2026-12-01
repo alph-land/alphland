@@ -1,0 +1,38 @@
+{
+  "name": "AethelBlock",
+  "description": "AethelBlock provides Alephium (ALPH) mining in PPLNS and SOLO modes. The ALPH page contains miner configuration, pool statistics, blocks and payments.\n\nAlgorithm: Blake3. Standard pool fee: 1%. Minimum payout: 0.1 ALPH.\nPPLNS: stratum+tcp://alph-pool.aethelblock.com:3072\nSOLO: stratum+tcp://alph-solo.aethelblock.com:3073\n\nMiners use their own compatible ALPH receiving address and follow the coin-specific setup instructions. PPLNS shares rewards from blocks found by the pool according to eligible work; SOLO assigns the block reward to its finder, less the pool fee. Neither mode guarantees an income or time to find a block.\n\nPublic statistics API: https://aethelblock.com/api/pools (alph-pplns and alph-solo).\n\nAlso available: NEB, NEXC, GAEL, PRL, QTC (Quantus), ETC, BTC, XMR, BEAM, RVN, XNA, ERG, ZANO and AE.",
+  "short_description": "Alephium mining pool with PPLNS and SOLO modes",
+  "tags": [
+    "Mining"
+  ],
+  "verified": false,
+  "dotw": false,
+  "councils_choice": false,
+  "links": {
+    "website": "https://aethelblock.com/",
+    "careers": "",
+    "twitter": "",
+    "telegram": "",
+    "discord": "",
+    "docs": "https://aethelblock.com/alephium/?lang=en",
+    "github": "",
+    "youtube": "",
+    "medium": "",
+    "mirror": "",
+    "linkedin": ""
+  },
+  "twitterName": "",
+  "teamInfo": {
+    "contactEmail": "",
+    "founded": "",
+    "anonymous": false
+  },
+  "media": {
+    "logoUrl": "/dapps/aethelblock/aethelblock-logo.webp",
+    "bannerUrl": "/dapps/aethelblock/aethelblock-banner.webp",
+    "previewUrl": "/dapps/aethelblock/aethelblock-preview.webp"
+  },
+  "contracts": [],
+  "audits": [],
+  "tokens": []
+}
