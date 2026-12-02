@@ -4,6 +4,7 @@ import type {
   BridgeSecurityData,
   BridgeTokenStatus,
   BridgeWithdrawal,
+  ImplementationCheck,
 } from "./api/bridge-security";
 
 const POLL_INTERVAL_MS = 60_000;
@@ -71,7 +72,7 @@ function PulseDot({ color }: { color: "green" | "red" | "yellow" | "grey" }) {
 function StatusBadge({
   status,
 }: {
-  status: "healthy" | "warning" | "critical" | "unknown";
+  status: BridgeSecurityData["overallStatus"];
 }) {
   const configs = {
     healthy: {
@@ -88,6 +89,11 @@ function StatusBadge({
       dot: "red" as const,
       bg: "bg-danger-red/10 border-danger-red/30 text-danger-red",
       label: "Critical",
+    },
+    degraded: {
+      dot: "yellow" as const,
+      bg: "bg-yellow-400/10 border-yellow-400/30 text-yellow-600 dark:text-yellow-400",
+      label: "Incomplete data",
     },
     unknown: {
       dot: "grey" as const,
@@ -107,35 +113,110 @@ function StatusBadge({
 }
 
 function OverallBanner({ data }: { data: BridgeSecurityData }) {
-  if (data.overallStatus === "critical") {
-    return (
-      <div className="flex items-start gap-3 p-4 rounded-xl border bg-danger-red/5 border-danger-red/30 text-danger-red mb-6">
-        <span className="text-xl leading-none mt-0.5">🚨</span>
-        <div>
-          <p className="text-sm font-bold">Critical Anomaly Detected</p>
-          <p className="text-xs mt-0.5 opacity-80">
-            Wrapped token supply significantly exceeds locked collateral. This
-            may indicate unauthorized minting.
+  const banners = {
+    critical: {
+      icon: "🚨",
+      title: "Critical Anomaly Detected",
+      cls: "bg-danger-red/5 border-danger-red/30 text-danger-red",
+    },
+    warning: {
+      icon: "⚠️",
+      title: "Warning",
+      cls: "bg-yellow-400/5 border-yellow-400/30 text-yellow-600 dark:text-yellow-400",
+    },
+    degraded: {
+      icon: "⚠️",
+      title: "Some checks could not run",
+      cls: "bg-yellow-400/5 border-yellow-400/30 text-yellow-600 dark:text-yellow-400",
+    },
+  } as const;
+  if (
+    data.overallStatus !== "critical" &&
+    data.overallStatus !== "warning" &&
+    data.overallStatus !== "degraded"
+  )
+    return null;
+  const b = banners[data.overallStatus];
+  return (
+    <div
+      className={`flex items-start gap-3 p-4 rounded-xl border mb-6 ${b.cls}`}
+    >
+      <span className="text-xl leading-none mt-0.5">{b.icon}</span>
+      <div>
+        <p className="text-sm font-bold">{b.title}</p>
+        <ul className="text-xs mt-0.5 opacity-80 list-disc pl-4 space-y-0.5">
+          {data.issues.map((issue) => (
+            <li key={issue}>{issue}</li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function ImplementationCard({ impl }: { impl: ImplementationCheck }) {
+  const status = {
+    match: { label: "Matches known implementation", cls: "text-accessible-green" },
+    mismatch: { label: "Implementation changed", cls: "text-danger-red" },
+    unknown: {
+      label: "Could not read",
+      cls: "text-light-charcoal dark:text-white/40",
+    },
+  }[impl.status];
+  const border =
+    impl.status === "mismatch"
+      ? "border-danger-red/40 bg-danger-red/5"
+      : "border-border-grey dark:border-white/10";
+  return (
+    <div
+      className={`bg-white dark:bg-hero-dark border rounded-xl p-5 ${border}`}
+    >
+      <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
+        <p className="text-xs font-semibold uppercase tracking-wider text-light-charcoal dark:text-white/40">
+          Ethereum Bridge Proxy Implementation
+        </p>
+        <span className={`text-xs font-semibold ${status.cls}`}>
+          {status.label}
+        </span>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div className="space-y-0.5 min-w-0">
+          <p className="text-light-charcoal dark:text-white/40 uppercase tracking-wider text-[10px]">
+            Expected
           </p>
+          <a
+            href={`https://etherscan.io/address/${impl.expected}#code`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-mono text-black dark:text-white hover:text-orange truncate block"
+          >
+            {impl.expected}
+          </a>
+        </div>
+        <div className="space-y-0.5 min-w-0">
+          <p className="text-light-charcoal dark:text-white/40 uppercase tracking-wider text-[10px]">
+            EIP-1967 slot (live)
+          </p>
+          {impl.actual ? (
+            <a
+              href={`https://etherscan.io/address/${impl.actual}#code`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`font-mono hover:text-orange truncate block ${
+                impl.status === "mismatch"
+                  ? "text-danger-red"
+                  : "text-black dark:text-white"
+              }`}
+            >
+              {impl.actual}
+            </a>
+          ) : (
+            <p className="text-light-charcoal dark:text-white/30">—</p>
+          )}
         </div>
       </div>
-    );
-  }
-  if (data.overallStatus === "warning") {
-    return (
-      <div className="flex items-start gap-3 p-4 rounded-xl border bg-yellow-400/5 border-yellow-400/30 text-yellow-600 dark:text-yellow-400 mb-6">
-        <span className="text-xl leading-none mt-0.5">⚠️</span>
-        <div>
-          <p className="text-sm font-bold">Supply Discrepancy Warning</p>
-          <p className="text-xs mt-0.5 opacity-80">
-            One or more wrapped token supplies are above the expected collateral
-            threshold.
-          </p>
-        </div>
-      </div>
-    );
-  }
-  return null;
+    </div>
+  );
 }
 
 function Skeleton({ w = "w-20", h = "h-4" }: { w?: string; h?: string }) {
@@ -291,10 +372,12 @@ function timeAgo(ts: number): string {
 function WithdrawalsSection({
   withdrawals,
   withdrawalAlert,
+  withdrawalsComplete,
   ethDataAvailable,
 }: {
   withdrawals: BridgeWithdrawal[];
   withdrawalAlert: boolean;
+  withdrawalsComplete: boolean;
   ethDataAvailable: boolean;
 }) {
   if (!ethDataAvailable) {
@@ -357,7 +440,9 @@ function WithdrawalsSection({
               Recent Bridge Withdrawals
             </p>
             <p className="text-[10px] text-light-charcoal dark:text-white/30 mt-0.5">
-              Last 20 outgoing ERC-20 transfers · no fixed time window
+              Last 20 outgoing ERC-20 transfers and WETH→ETH unwraps · no
+              fixed time window
+              {!withdrawalsComplete && " · some sources failed to load"}
             </p>
           </div>
           <a
@@ -415,14 +500,23 @@ function WithdrawalsSection({
                 </div>
 
                 {/* Recipient */}
-                <a
-                  href={`https://etherscan.io/address/${w.recipient}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-mono text-light-charcoal dark:text-white/50 hover:text-orange transition-colors truncate"
-                >
-                  {shortAddr(w.recipient)}
-                </a>
+                {w.recipient ? (
+                  <a
+                    href={`https://etherscan.io/address/${w.recipient}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-mono text-light-charcoal dark:text-white/50 hover:text-orange transition-colors truncate"
+                  >
+                    {shortAddr(w.recipient)}
+                  </a>
+                ) : (
+                  <span
+                    className="text-light-charcoal dark:text-white/40 truncate"
+                    title="Unwrapped to native ETH; recipient is in the tx's internal transfers"
+                  >
+                    native ETH (see tx)
+                  </span>
+                )}
 
                 {/* Tx hash */}
                 <a
@@ -470,7 +564,15 @@ function ExplainerCard() {
           Wrapped tokens on Alephium should never exceed the collateral locked
           in the Ethereum bridge contract. A surplus means tokens were minted
           without a corresponding lock — the exact attack vector used in the
-          2026-05-30 exploit.
+          2026-05-30 exploit. Any surplus above 0.01% (allowing for the two
+          chains being read a few seconds apart) is flagged critical.
+        </p>
+        <p>
+          <span className="text-black dark:text-white font-semibold">
+            Upgrade watch:{" "}
+          </span>
+          the bridge proxy&apos;s EIP-1967 implementation slot is compared with
+          the known implementation; any change is flagged critical.
         </p>
         <p>
           <span className="text-black dark:text-white font-semibold">
@@ -535,7 +637,7 @@ export default function SecurityPage() {
   return (
     <Layout
       title="Bridge Security Monitor"
-      description="Real-time Alephium TokenBridge security monitor — wrapped token supply vs locked collateral, guardian status, and incident history."
+      description="Alephium TokenBridge security monitor — wrapped token supply vs locked collateral on Ethereum, recent bridge withdrawals, and proxy implementation checks."
       canonical="https://alph.land/security"
     >
       <div className="container max-w-4xl mx-auto px-4 py-10">
@@ -622,8 +724,19 @@ export default function SecurityPage() {
                 <WithdrawalsSection
                   withdrawals={data.withdrawals}
                   withdrawalAlert={data.withdrawalAlert}
+                  withdrawalsComplete={data.withdrawalsComplete}
                   ethDataAvailable={data.ethDataAvailable}
                 />
+              </section>
+            )}
+
+            {/* Proxy implementation */}
+            {data && data.ethDataAvailable && (
+              <section
+                className="animate-fade-up"
+                style={{ animationDelay: "120ms" }}
+              >
+                <ImplementationCard impl={data.implementation} />
               </section>
             )}
 
