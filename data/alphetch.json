@@ -1,0 +1,38 @@
+{
+  "name": "AlphEtch",
+  "description": "AlphEtch lets you send public text messages to one or more Alephium addresses, written directly into the blockchain. Once sent, a message can never be erased or edited. Connect your Alephium wallet (browser extension or the dApp browser of the mobile wallet), write up to 200 bytes, review the cost, and etch it. You can add an optional tip in ALPH to any message.\n\nYour history shows every message you've sent and received, with live transaction tracking, unread badges, search and filters, replies, sender muting and CSV export. You can look up any address without a wallet.\n\nShare a personal link so people can write to you in one click, or add a guestbook to your own website: copy a single snippet, and visitors see the messages and tips your address receives. You can hide unwanted messages from the guestbook or only show messages that come with a minimum tip.\n\nNo smart contract, no server, no account: just a simple transaction signed from your own wallet. Works on mainnet and testnet.",
+  "short_description": "Public messages & tips on Alephium, plus a guestbook widget",
+  "tags": [
+    "Social"
+  ],
+  "verified": false,
+  "dotw": false,
+  "councils_choice": false,
+  "links": {
+    "website": "https://spikeblack-alph.github.io/AlphEtch/",
+    "careers": "",
+    "twitter": "",
+    "telegram": "https://t.me/Spike_Black",
+    "discord": "",
+    "docs": "",
+    "github": "https://github.com/SpikeBlack-Alph/AlphEtch",
+    "youtube": "",
+    "medium": "",
+    "mirror": "",
+    "linkedin": ""
+  },
+  "twitterName": "",
+  "teamInfo": {
+    "contactEmail": "",
+    "founded": "",
+    "anonymous": false
+  },
+  "media": {
+    "logoUrl": "/dapps/alphetch/alphetch-logo.webp",
+    "bannerUrl": "/dapps/alphetch/alphetch-banner.webp",
+    "previewUrl": "/dapps/alphetch/alphetch-preview.webp"
+  },
+  "contracts": [],
+  "audits": [],
+  "tokens": []
+}
