@@ -1,0 +1,38 @@
+{
+  "name": "I22234 Upload Probe 1797694012",
+  "description": "Validation probe for alph.land submit-dapp image handling (intent 22234).",
+  "short_description": "i22234 probe",
+  "tags": [
+    "Tools"
+  ],
+  "verified": false,
+  "dotw": false,
+  "councils_choice": false,
+  "links": {
+    "website": "https://example.invalid/i22234",
+    "careers": "",
+    "twitter": "",
+    "telegram": "",
+    "discord": "",
+    "docs": "",
+    "github": "",
+    "youtube": "",
+    "medium": "",
+    "mirror": "",
+    "linkedin": ""
+  },
+  "twitterName": "",
+  "teamInfo": {
+    "contactEmail": "",
+    "founded": "",
+    "anonymous": true
+  },
+  "media": {
+    "logoUrl": "/dapps/i22234-upload-probe-1797694012/i22234-upload-probe-1797694012-logo.webp",
+    "bannerUrl": "/dapps/i22234-upload-probe-1797694012/i22234-upload-probe-1797694012-banner.webp",
+    "previewUrl": "/dapps/i22234-upload-probe-1797694012/i22234-upload-probe-1797694012-preview.webp"
+  },
+  "contracts": [],
+  "audits": [],
+  "tokens": []
+}
