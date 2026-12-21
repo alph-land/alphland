@@ -226,3 +226,46 @@ describe("PUT /api/submissions/:id — authorisation still holds", () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe("PUT /api/submissions/:id — payment amount check", () => {
+  const paying = (attoAlphAmount: string) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          blockHash: "block1",
+          outputs: [
+            {
+              address: "1DrDBaLDkxpJKQYXeGmpBjBnbUwFHnJgDBHZW1xhbCyF9",
+              attoAlphAmount,
+            },
+          ],
+        }),
+      })) as any,
+    );
+
+  it("accepts an exact payment that float math would overshoot", async () => {
+    // 1.1 * 1e18 is 1100000000000000128 in floating point.
+    paying("1100000000000000000");
+    const { env } = makeEnv({});
+    const res = await review(env, {
+      status: "approved",
+      transaction_hash: HASH_A,
+      reward_amount: 1.1,
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("still rejects an underpayment by one attoALPH", async () => {
+    paying("1099999999999999999");
+    const { env, updates } = makeEnv({});
+    const res = await review(env, {
+      status: "approved",
+      transaction_hash: HASH_A,
+      reward_amount: "1.1",
+    });
+    expect(res.status).toBe(400);
+    expect(updates).toHaveLength(0);
+  });
+});

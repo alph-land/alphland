@@ -2,6 +2,7 @@
  * API Handler Functions for Cloudflare Worker
  * Separate file for better organization
  */
+import { convertAlphAmountWithDecimals } from "@alephium/web3";
 import { Env } from "./index";
 import {
   notifyUserSubmissionApproved,
@@ -708,9 +709,17 @@ export async function handleSubmissionsAPI(
 
       // Verify amount if reward_amount is provided (1 ALPH = 10^18 attoALPH)
       if (body.reward_amount) {
-        const expectedAtto = BigInt(
-          Math.round(parseFloat(body.reward_amount) * 1e18),
+        // Decimal, not float: 1.1 * 1e18 is 1100000000000000128, which would
+        // reject an exact 1.1 ALPH payment.
+        const expectedAtto = convertAlphAmountWithDecimals(
+          String(body.reward_amount),
         );
+        if (expectedAtto === undefined) {
+          return new Response(
+            JSON.stringify({ error: "reward_amount must be a number" }),
+            { status: 400, headers: corsHeaders },
+          );
+        }
         const actualAtto = BigInt(matchingOutput.attoAlphAmount || "0");
         if (actualAtto < expectedAtto) {
           const actualAlph = (Number(actualAtto) / 1e18).toFixed(4);
