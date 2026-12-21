@@ -8,6 +8,7 @@ import { createAuth, corsOriginFor } from "./auth";
 import { notifySponsorAccountChange } from "./email";
 import { notifySponsorStatusChanged } from "./notifications";
 import { verifySignedMessage } from "@alephium/web3";
+import { walletAddressMatchesPublicKey } from "./wallet";
 import { DAPP_LIST } from "./dappList";
 import {
   handleSubmissionsAPI,
@@ -2961,11 +2962,32 @@ async function handleUsersAPI(
       const now = Math.floor(Date.now() / 1000);
 
       // Check if profile exists, create if it doesn't (fail-safe in case trigger didn't run)
-      const profile = await env.DB.prepare(
-        `SELECT id FROM user_profiles WHERE user_id = ?`,
+      const profile = (await env.DB.prepare(
+        `SELECT id, wallet_address FROM user_profiles WHERE user_id = ?`,
       )
         .bind(id)
-        .first();
+        .first()) as { id: string; wallet_address: string | null } | null;
+
+      // The payout wallet can only be set through POST /api/wallet/bind,
+      // which proves ownership with a signature. A profile save may echo the
+      // current value back, but cannot change it: otherwise anyone holding a
+      // hijacked session could redirect a winner's payout to themselves.
+      const requestedWallet =
+        typeof body.wallet_address === "string"
+          ? body.wallet_address.trim()
+          : "";
+      if (
+        requestedWallet &&
+        requestedWallet !== (profile?.wallet_address ?? "")
+      ) {
+        return new Response(
+          JSON.stringify({
+            error:
+              "The wallet address can only be changed by connecting and signing with the wallet.",
+          }),
+          { status: 400, headers: corsHeaders },
+        );
+      }
 
       if (!profile) {
         console.log(
@@ -3058,7 +3080,6 @@ async function handleUsersAPI(
         `UPDATE user_profiles
          SET username = ?,
              bio = ?,
-             wallet_address = ?,
              github_username = ?,
              twitter_username = ?,
              linkedin_username = ?,
@@ -3080,7 +3101,6 @@ async function handleUsersAPI(
         .bind(
           body.username || null,
           body.bio || null,
-          body.wallet_address || null,
           body.github_username || null,
           body.twitter_username || null,
           body.linkedin_username || null,
@@ -3257,6 +3277,18 @@ async function handleUsersAPI(
           status: 400,
           headers: corsHeaders,
         });
+      }
+
+      // The signature only proves control of publicKey; the bound address
+      // must be the one that key controls, or anyone could sign with their
+      // own key and bind someone else's (or a malformed) address.
+      if (!walletAddressMatchesPublicKey(body.address, body.publicKey)) {
+        return new Response(
+          JSON.stringify({
+            error: "The wallet address does not match the signing key",
+          }),
+          { status: 400, headers: corsHeaders },
+        );
       }
 
       // Check address not already bound to another account

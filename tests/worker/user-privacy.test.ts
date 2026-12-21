@@ -143,12 +143,31 @@ describe("PUT /api/users/:id", () => {
     expect(writes).toHaveLength(0);
   });
 
-  it("lets the owner update their own profile", async () => {
+  it("lets the owner update their own profile, without touching the wallet", async () => {
+    const { env, writes } = makeEnv({ sessionUserId: "victim" });
+    const res = await worker.fetch(
+      req("/api/users/victim", {
+        method: "PUT",
+        cookie: true,
+        body: { bio: "new bio", wallet_address: "" },
+      }),
+      env,
+      {},
+    );
+    expect(res.status).toBe(200);
+    const update = writes.find((w) => w.sql.includes("UPDATE user_profiles"));
+    expect(update).toBeTruthy();
+    expect(update!.sql).not.toContain("wallet_address");
+  });
+
+  it("refuses to change the wallet even for the owner", async () => {
+    // Only a signed POST /api/wallet/bind may set it, so a hijacked session
+    // cannot redirect a payout.
     const { env, writes } = makeEnv({ sessionUserId: "victim" });
     const res = await worker.fetch(put(true), env, {});
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(400);
     expect(writes.some((w) => w.sql.includes("UPDATE user_profiles"))).toBe(
-      true,
+      false,
     );
   });
 });
