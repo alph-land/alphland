@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkAuthRateLimit, rateLimitHit } from "../../src/worker/rate-limit";
+import { handleSubmitDappAPI } from "../../src/worker/handlers";
 
 // Minimal D1 stand-in: `count` is what the upsert's RETURNING yields, or an
 // Error to make every statement fail.
@@ -70,5 +71,41 @@ describe("checkAuthRateLimit", () => {
       "/api/auth/get-session",
     );
     expect(res).toBe(null);
+  });
+});
+
+describe("submit-dapp when the counter is unavailable", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("lets the submission through instead of returning 503", async () => {
+    // Stop at the first GitHub call: reaching it proves the limiter let the
+    // request through.
+    const github = vi.fn(async () => new Response("{}", { status: 500 }));
+    vi.stubGlobal("fetch", github);
+
+    const png =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const env = { ...fakeEnv(new Error("D1 down")), GITHUB_ISSUES_TOKEN: "t" };
+    const res = await handleSubmitDappAPI(
+      new Request("https://x/api/submit-dapp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "t",
+          description: "t",
+          short_description: "t",
+          tags: ["x"],
+          links: { website: "https://x" },
+          logoImage: png,
+          bannerImage: png,
+          previewImage: png,
+        }),
+      }),
+      env,
+      new URL("https://x/api/submit-dapp"),
+    );
+
+    expect(res.status).not.toBe(503);
+    expect(github).toHaveBeenCalled();
   });
 });

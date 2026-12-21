@@ -3882,13 +3882,14 @@ export async function handleSubmitDappAPI(
 
   // The form is public, so cap how many PRs it can open overall. Checked
   // after validation so malformed requests don't use up the allowance.
-  const { rateLimitHit, BUSY_MESSAGE } = await import("./rate-limit");
+  // If the counter is unavailable the submission goes through: this cap only
+  // limits PR volume, unlike the login limits, which refuse instead.
+  const { rateLimitHit } = await import("./rate-limit");
   for (const [key, limit, windowSec] of [
     ["submit-dapp:hour", 10, 3600],
     ["submit-dapp:day", 30, 86400],
   ] as const) {
     const result = await rateLimitHit(env, key, limit, windowSec);
-    if (result === "unavailable") return json({ error: BUSY_MESSAGE }, 503);
     if (result === "limited") {
       return json(
         { error: "Too many submissions right now. Please try again later." },

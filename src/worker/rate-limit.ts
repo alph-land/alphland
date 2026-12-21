@@ -37,9 +37,10 @@ export type RateLimitResult = "ok" | "limited" | "unavailable";
 /**
  * Records one hit against `key`: "ok" while the caller is within `limit` hits
  * per `windowSec`, "limited" beyond that. Creates the table on first use.
- * Returns "unavailable" when D1 fails, and callers must then refuse the
- * request: failing open would switch off the guess limit exactly when the
- * counter cannot be trusted.
+ * Returns "unavailable" when D1 fails; each caller decides what that means.
+ * The login and code endpoints refuse (failing open would switch off the
+ * guess limit exactly when the counter cannot be trusted); the dApp form
+ * lets the request through, since it only caps volume.
  */
 export async function rateLimitHit(
   env: Env,
@@ -57,7 +58,7 @@ export async function rateLimitHit(
     }
     return count <= limit ? "ok" : "limited";
   } catch (err) {
-    console.error("[rate-limit] D1 error, refusing request:", err);
+    console.error("[rate-limit] D1 error, counter unavailable:", err);
     return "unavailable";
   }
 }
