@@ -9,6 +9,7 @@ import { notifySponsorAccountChange } from "./email";
 import { notifySponsorStatusChanged } from "./notifications";
 import { verifySignedMessage } from "@alephium/web3";
 import { walletAddressMatchesPublicKey } from "./wallet";
+import { ALPH_ADDRESS_ERROR, isValidAlphAddress } from "@/lib/alph-address";
 import { DAPP_LIST } from "./dappList";
 import {
   handleSubmissionsAPI,
@@ -2981,6 +2982,12 @@ async function handleUsersAPI(
         typeof body.wallet_address === "string"
           ? body.wallet_address.trim()
           : "";
+      if (requestedWallet && !isValidAlphAddress(requestedWallet)) {
+        return new Response(JSON.stringify({ error: ALPH_ADDRESS_ERROR }), {
+          status: 400,
+          headers: corsHeaders,
+        });
+      }
       if (
         requestedWallet &&
         requestedWallet !== (profile?.wallet_address ?? "")
@@ -3264,6 +3271,13 @@ async function handleUsersAPI(
           .bind(userId)
           .run();
         return new Response(JSON.stringify({ error: "Nonce expired" }), {
+          status: 400,
+          headers: corsHeaders,
+        });
+      }
+
+      if (!isValidAlphAddress(body.address)) {
+        return new Response(JSON.stringify({ error: ALPH_ADDRESS_ERROR }), {
           status: 400,
           headers: corsHeaders,
         });

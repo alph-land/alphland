@@ -14,6 +14,7 @@ import {
   EMAIL_CATEGORIES,
 } from "./email";
 import { isAcceptingSubmissions } from "@/features/bounty/utils/bountyStatus";
+import { ALPH_ADDRESS_ERROR, isValidAlphAddress } from "@/lib/alph-address";
 import {
   notifySubmissionReviewed,
   notifyNewSubmission as notifySponsorOfSubmission,
@@ -1698,6 +1699,13 @@ export async function handleSponsorsAPI(
       );
     }
 
+    if (body.wallet_address && !isValidAlphAddress(body.wallet_address)) {
+      return new Response(JSON.stringify({ error: ALPH_ADDRESS_ERROR }), {
+        status: 400,
+        headers: corsHeaders,
+      });
+    }
+
     if (await isSponsorSlugTaken(env, desiredSlug)) {
       return new Response(
         JSON.stringify({
@@ -1729,7 +1737,7 @@ export async function handleSponsorsAPI(
         body.twitter || null,
         body.discord || null,
         body.telegram || null,
-        body.wallet_address || null,
+        body.wallet_address?.trim() || null,
         body.contact_first_name || null,
         body.contact_last_name || null,
         body.contact_username || null,
@@ -1942,8 +1950,14 @@ export async function handleSponsorsAPI(
       values.push(body.telegram || null);
     }
     if (body.wallet_address !== undefined) {
+      if (body.wallet_address && !isValidAlphAddress(body.wallet_address)) {
+        return new Response(JSON.stringify({ error: ALPH_ADDRESS_ERROR }), {
+          status: 400,
+          headers: corsHeaders,
+        });
+      }
       updates.push("wallet_address = ?");
-      values.push(body.wallet_address || null);
+      values.push(body.wallet_address?.trim() || null);
     }
     if (body.contact_email !== undefined) {
       updates.push("contact_email = ?");
