@@ -2,7 +2,22 @@
  * Cloudflare Worker for Alphland API
  * This worker handles API requests and connects to D1 database
  */
-import { checkAuthRateLimit, pruneRateLimits } from "./rate-limit";
+import {
+  checkAuthRateLimit,
+  pruneRateLimits,
+  rateLimitHit,
+} from "./rate-limit";
+
+// Labels public/report/index.html sends ("report" plus the slugged type).
+const REPORT_ISSUE_LABELS = new Set([
+  "report",
+  "security-vulnerability",
+  "bug-report",
+  "incorrect-information",
+  "scam-fraud",
+  "broken-link",
+  "other",
+]);
 import { isPublicApiRoute } from "./api-access";
 import { createAuth, corsOriginFor } from "./auth";
 import { notifySponsorAccountChange } from "./email";
@@ -1112,7 +1127,12 @@ const worker = {
             labels?: string[];
           };
 
-          if (!body.title || !body.body) {
+          if (
+            typeof body.title !== "string" ||
+            typeof body.body !== "string" ||
+            !body.title.trim() ||
+            !body.body.trim()
+          ) {
             return new Response(
               JSON.stringify({ error: "Title and body are required" }),
               {
@@ -1121,6 +1141,49 @@ const worker = {
               },
             );
           }
+          if (body.title.length > 200 || body.body.length > 10000) {
+            return new Response(
+              JSON.stringify({ error: "Title or description is too long" }),
+              {
+                status: 400,
+                headers: { "Content-Type": "application/json", ...corsHeaders },
+              },
+            );
+          }
+
+          // Anyone can reach this, and each call opens an issue with the
+          // server's GitHub token, so cap the overall volume. Like the dApp
+          // form, an unavailable counter lets the report through.
+          for (const [key, limit, windowSec] of [
+            ["github-issue:hour", 10, 3600],
+            ["github-issue:day", 30, 86400],
+          ] as const) {
+            if (
+              (await rateLimitHit(env, key, limit, windowSec)) === "limited"
+            ) {
+              return new Response(
+                JSON.stringify({
+                  error: "Too many reports right now. Please try again later.",
+                }),
+                {
+                  status: 429,
+                  headers: {
+                    "Content-Type": "application/json",
+                    ...corsHeaders,
+                  },
+                },
+              );
+            }
+          }
+
+          // Only the labels the report form uses; callers cannot pick others.
+          const labels = [
+            "report",
+            ...(Array.isArray(body.labels) ? body.labels : []).filter(
+              (l): l is string =>
+                typeof l === "string" && REPORT_ISSUE_LABELS.has(l),
+            ),
+          ].filter((l, i, all) => all.indexOf(l) === i);
 
           const githubResponse = await fetch(
             "https://api.github.com/repos/alph-land/alphland/issues",
@@ -1133,9 +1196,9 @@ const worker = {
                 "User-Agent": "Alphland-Report-Bot",
               },
               body: JSON.stringify({
-                title: body.title,
+                title: body.title.trim(),
                 body: body.body,
-                labels: body.labels || ["report"],
+                labels,
               }),
             },
           );
@@ -1144,12 +1207,9 @@ const worker = {
             const errorData = await githubResponse.text();
             console.error("GitHub API error:", errorData);
             return new Response(
-              JSON.stringify({
-                error: "Failed to create issue",
-                details: errorData,
-              }),
+              JSON.stringify({ error: "Failed to create issue" }),
               {
-                status: githubResponse.status,
+                status: 502,
                 headers: { "Content-Type": "application/json", ...corsHeaders },
               },
             );

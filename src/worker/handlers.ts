@@ -71,6 +71,73 @@ export async function getSessionUserId(
 }
 
 /**
+ * Sponsor columns only the sponsor's owner (or a god user) may see: contact
+ * details and the payout wallet. Every public sponsor response goes through
+ * publicSponsorView, which drops them.
+ */
+const PRIVATE_SPONSOR_FIELDS = [
+  "contact_email",
+  "contact_first_name",
+  "contact_last_name",
+  "contact_username",
+  "contact_telegram",
+  "wallet_address",
+  "username",
+] as const;
+
+function publicSponsorView<T>(sponsor: T): T {
+  if (!sponsor || typeof sponsor !== "object") return sponsor;
+  const copy = { ...(sponsor as Record<string, unknown>) };
+  for (const field of PRIVATE_SPONSOR_FIELDS) delete copy[field];
+  return copy as T;
+}
+
+/** The sponsor as the requester may see it: in full for its owner or a god. */
+async function sponsorForViewer<T extends { user_id?: unknown }>(
+  env: Env,
+  request: Request,
+  sponsor: T,
+): Promise<T> {
+  const sessionUserId = await getSessionUserId(env, request);
+  if (
+    sessionUserId &&
+    (sponsor.user_id === sessionUserId || (await isGodUser(env, sessionUserId)))
+  ) {
+    return sponsor;
+  }
+  return publicSponsorView(sponsor);
+}
+
+const unauthorizedResponse = () =>
+  new Response(JSON.stringify({ error: "Unauthorized" }), {
+    status: 401,
+    headers: corsHeaders,
+  });
+
+const forbiddenResponse = () =>
+  new Response(JSON.stringify({ error: "Forbidden" }), {
+    status: 403,
+    headers: corsHeaders,
+  });
+
+/** Whether userId owns sponsorId (or is a god user). */
+async function ownsSponsorOrGod(
+  env: Env,
+  userId: string,
+  sponsorId: unknown,
+): Promise<boolean> {
+  if (typeof sponsorId === "string" && sponsorId) {
+    const owner = (await env.DB.prepare(
+      "SELECT user_id FROM sponsors WHERE id = ?",
+    )
+      .bind(sponsorId)
+      .first()) as { user_id: string } | null;
+    if (owner?.user_id === userId) return true;
+  }
+  return isGodUser(env, userId);
+}
+
+/**
  * Resolves the god role of the requester directly from the session cookie,
  * without needing the full auth instance. Returns true if the session belongs
  * to a god user.
@@ -311,7 +378,7 @@ export async function handleSubmissionsAPI(
       const forSponsor = (await env.DB.prepare(
         `SELECT sp.user_id AS sponsor_user_id,
                 b.title    AS bounty_title,
-                COALESCE(up.username, u.name, u.email) AS submitter_name
+                COALESCE(up.username, u.name) AS submitter_name
            FROM bounties b
            JOIN sponsors sp ON b.sponsor_id = sp.id
            LEFT JOIN user u ON u.id = ?
@@ -384,6 +451,13 @@ export async function handleSubmissionsAPI(
       );
     }
 
+    // Submissions are private to their author (and god users).
+    const sessionUserId = await getSessionUserId(env, request);
+    if (!sessionUserId) return unauthorizedResponse();
+    if (userId !== sessionUserId && !(await isGodUser(env, sessionUserId))) {
+      return forbiddenResponse();
+    }
+
     const submission = await env.DB.prepare(
       `SELECT s.*, b.title as bounty_title
        FROM bounty_submissions s
@@ -413,6 +487,12 @@ export async function handleSubmissionsAPI(
   ) {
     const userId = pathname.split("/").pop();
 
+    const sessionUserId = await getSessionUserId(env, request);
+    if (!sessionUserId) return unauthorizedResponse();
+    if (userId !== sessionUserId && !(await isGodUser(env, sessionUserId))) {
+      return forbiddenResponse();
+    }
+
     const { results } = await env.DB.prepare(
       `SELECT s.*, b.title as bounty_title
        FROM bounty_submissions s
@@ -436,9 +516,9 @@ export async function handleSubmissionsAPI(
   ) {
     const id = pathname.split("/").pop();
 
-    const submission = await env.DB.prepare(
+    const submission = (await env.DB.prepare(
       `SELECT s.*,
-              COALESCE(up.username, u.name, u.email) as user_username,
+              COALESCE(up.username, u.name) as user_username,
               u.name as user_full_name,
               u.image as user_avatar_url
        FROM bounty_submissions s
@@ -447,13 +527,27 @@ export async function handleSubmissionsAPI(
        WHERE s.id = ?`,
     )
       .bind(id)
-      .first();
+      .first()) as { user_id: string; bounty_id: string } | null;
 
     if (!submission) {
       return new Response(JSON.stringify({ error: "Submission not found" }), {
         status: 404,
         headers: corsHeaders,
       });
+    }
+
+    // Visible to its author, the bounty's sponsor and god users only.
+    const sessionUserId = await getSessionUserId(env, request);
+    if (!sessionUserId) return unauthorizedResponse();
+    if (submission.user_id !== sessionUserId) {
+      const bounty = (await env.DB.prepare(
+        "SELECT sponsor_id FROM bounties WHERE id = ?",
+      )
+        .bind(submission.bounty_id)
+        .first()) as { sponsor_id: string } | null;
+      if (!(await ownsSponsorOrGod(env, sessionUserId, bounty?.sponsor_id))) {
+        return forbiddenResponse();
+      }
     }
 
     return new Response(JSON.stringify({ submission }), {
@@ -468,9 +562,21 @@ export async function handleSubmissionsAPI(
   ) {
     const bountyId = pathname.split("/").pop();
 
+    // The full list is for the bounty's sponsor and god users.
+    const sessionUserId = await getSessionUserId(env, request);
+    if (!sessionUserId) return unauthorizedResponse();
+    const bounty = (await env.DB.prepare(
+      "SELECT sponsor_id FROM bounties WHERE id = ?",
+    )
+      .bind(bountyId)
+      .first()) as { sponsor_id: string } | null;
+    if (!(await ownsSponsorOrGod(env, sessionUserId, bounty?.sponsor_id))) {
+      return forbiddenResponse();
+    }
+
     const { results } = await env.DB.prepare(
       `SELECT s.*,
-              COALESCE(up.username, u.name, u.email) as user_username,
+              COALESCE(up.username, u.name) as user_username,
               u.name as user_full_name,
               u.image as user_avatar_url
        FROM bounty_submissions s
@@ -494,13 +600,19 @@ export async function handleSubmissionsAPI(
   ) {
     const sponsorId = pathname.split("/").pop();
 
+    const sessionUserId = await getSessionUserId(env, request);
+    if (!sessionUserId) return unauthorizedResponse();
+    if (!(await ownsSponsorOrGod(env, sessionUserId, sponsorId))) {
+      return forbiddenResponse();
+    }
+
     const { results } = await env.DB.prepare(
       `SELECT s.*,
               b.title as bounty_title,
               b.sponsor_id,
               sp.name as sponsor_name,
               sp.logo_url as sponsor_logo_url,
-              COALESCE(up.username, u.name, u.email) as user_username,
+              COALESCE(up.username, u.name) as user_username,
               u.name as user_full_name,
               u.image as user_avatar_url
        FROM bounty_submissions s
@@ -1407,7 +1519,7 @@ export async function handleCommentsAPI(
 
     const liked = (await env.DB.prepare(
       `SELECT c.user_id, c.bounty_id,
-              COALESCE(up.username, u.name, u.email) AS liker_name
+              COALESCE(up.username, u.name) AS liker_name
          FROM bounty_comments c
          LEFT JOIN user u ON u.id = ?
          LEFT JOIN user_profiles up ON up.user_id = u.id
@@ -1561,9 +1673,9 @@ export async function handleSponsorsAPI(
   if (request.method === "GET" && pathname.match(/^\/api\/sponsors\/[^/]+$/)) {
     const id = pathname.split("/").pop();
 
-    const sponsor = await env.DB.prepare(`SELECT * FROM sponsors WHERE id = ?`)
+    const sponsor = (await env.DB.prepare(`SELECT * FROM sponsors WHERE id = ?`)
       .bind(id)
-      .first();
+      .first()) as { user_id?: unknown } | null;
 
     if (!sponsor) {
       return new Response(JSON.stringify({ error: "Sponsor not found" }), {
@@ -1572,9 +1684,12 @@ export async function handleSponsorsAPI(
       });
     }
 
-    return new Response(JSON.stringify({ sponsor }), {
-      headers: corsHeaders,
-    });
+    return new Response(
+      JSON.stringify({
+        sponsor: await sponsorForViewer(env, request, sponsor),
+      }),
+      { headers: corsHeaders },
+    );
   }
 
   // GET /api/sponsors/name/:slug - Get sponsor by username or slugified company name
@@ -1589,11 +1704,11 @@ export async function handleSponsorsAPI(
     // Single-column exact match against a UNIQUE index. The previous query
     // ORed `username` against a normalised `name`, which meant one slug could
     // match two rows and LIMIT 1 returned whichever the planner reached first.
-    const sponsor = await env.DB.prepare(
+    const sponsor = (await env.DB.prepare(
       `SELECT * FROM sponsors WHERE slug = ?`,
     )
       .bind(slug)
-      .first();
+      .first()) as { user_id?: unknown } | null;
 
     if (!sponsor) {
       return new Response(JSON.stringify({ error: "Sponsor not found" }), {
@@ -1602,9 +1717,12 @@ export async function handleSponsorsAPI(
       });
     }
 
-    return new Response(JSON.stringify({ sponsor }), {
-      headers: corsHeaders,
-    });
+    return new Response(
+      JSON.stringify({
+        sponsor: await sponsorForViewer(env, request, sponsor),
+      }),
+      { headers: corsHeaders },
+    );
   }
 
   // GET /api/sponsors/user/:userId - Get sponsor by user ID
@@ -1614,13 +1732,18 @@ export async function handleSponsorsAPI(
   ) {
     const userId = pathname.split("/").pop()!;
 
-    const sponsor = await env.DB.prepare(
+    const sponsor = (await env.DB.prepare(
       `SELECT * FROM sponsors WHERE user_id = ?`,
     )
       .bind(userId)
-      .first();
+      .first()) as { user_id?: unknown } | null;
 
-    const god = await isGodUser(env, userId);
+    // Whether an account is god used to be answered for any user id, to
+    // anyone: enumerate ids from public pages and the admins stand out. Now
+    // only a god asking about itself learns it (and gets the sponsor list).
+    const sessionUserId = await getSessionUserId(env, request);
+    const isSelf = !!sessionUserId && sessionUserId === userId;
+    const god = isSelf && (await isGodUser(env, userId));
     if (god) {
       let allSponsors: any[] = [];
       try {
@@ -1650,9 +1773,16 @@ export async function handleSponsorsAPI(
     }
 
     // Return 200 with null sponsor instead of 404 to avoid console errors
-    return new Response(JSON.stringify({ sponsor: sponsor || null }), {
-      headers: corsHeaders,
-    });
+    return new Response(
+      JSON.stringify({
+        sponsor: sponsor
+          ? isSelf
+            ? sponsor
+            : await sponsorForViewer(env, request, sponsor)
+          : null,
+      }),
+      { headers: corsHeaders },
+    );
   }
 
   // POST /api/sponsors - Create sponsor (auto-approved)
@@ -1819,7 +1949,11 @@ export async function handleSponsorsAPI(
 
     if (!isOwner) {
       return new Response(
-        JSON.stringify({ sponsor, bounties, submissions: [] }),
+        JSON.stringify({
+          sponsor: publicSponsorView(sponsor),
+          bounties,
+          submissions: [],
+        }),
         { headers: corsHeaders },
       );
     }
@@ -1828,7 +1962,7 @@ export async function handleSponsorsAPI(
     const { results: submissions } = await env.DB.prepare(
       `SELECT bs.*,
               b.title as bounty_title,
-              COALESCE(up.username, u.name, u.email) as user_username,
+              COALESCE(up.username, u.name) as user_username,
               u.name as user_full_name,
               u.image as user_avatar_url,
               up.wallet_address as user_wallet_address
@@ -2038,7 +2172,7 @@ export async function handleSponsorsAPI(
     });
   }
 
-  // GET /api/sponsors - List all sponsors (for admin)
+  // GET /api/sponsors - List sponsors (owner emails only for god users)
   if (request.method === "GET" && pathname === "/api/sponsors") {
     const isBanned = url.searchParams.get("is_banned");
     const statusParam = url.searchParams.get("status");
@@ -2064,9 +2198,20 @@ export async function handleSponsorsAPI(
 
     const query = baseQuery + where + ` ORDER BY s.created_at DESC`;
 
+    // Owner emails and contact details are for the admin dashboard only.
+    const sessionUserId = await getSessionUserId(env, request);
+    const viewerIsGod =
+      !!sessionUserId && (await isGodUser(env, sessionUserId));
+
     try {
       const { results } = await env.DB.prepare(query).all();
-      return new Response(JSON.stringify({ sponsors: results }), {
+      const sponsors = viewerIsGod
+        ? results
+        : results.map((row: any) => {
+            const { user_email: _email, ...rest } = row;
+            return publicSponsorView(rest);
+          });
+      return new Response(JSON.stringify({ sponsors }), {
         headers: corsHeaders,
       });
     } catch (error) {
