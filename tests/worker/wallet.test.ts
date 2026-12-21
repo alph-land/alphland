@@ -20,6 +20,15 @@ describe("walletAddressMatchesPublicKey", () => {
     ).toBe(false);
   });
 
+  it("accepts a groupless address, which 0.22 cannot derive yet", () => {
+    expect(
+      walletAddressMatchesPublicKey(
+        "3cUpwYVye4D55FwbxRFzCSsZPUUKyAUVqKyHSbzCT2u1wKgpH6ntm",
+        KEY_A,
+      ),
+    ).toBe(true);
+  });
+
   it("rejects malformed addresses and keys", () => {
     expect(
       walletAddressMatchesPublicKey(
