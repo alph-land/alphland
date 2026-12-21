@@ -156,8 +156,6 @@ type AdminTab = "sponsors" | "users" | "emails";
 export default function AdminDashboard() {
   const router = useRouter();
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [password, setPassword] = useState("");
-  const [passwordError, setPasswordError] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
 
   // Derive active tab from URL
@@ -216,37 +214,28 @@ export default function AdminDashboard() {
     }
   }, [router.isReady, router.query.tab]);
 
-  // Check if already authenticated on mount
+  // Admin access comes from the session: the Worker answers /api/admin/*
+  // only for god users (401 when logged out, 403 otherwise). There is no
+  // separate dashboard password.
   useEffect(() => {
-    const auth = sessionStorage.getItem("admin_authenticated");
-    if (auth === "true") {
-      setIsAuthenticated(true);
-    }
-    setCheckingAuth(false);
-  }, []);
-
-  // Handle password submission
-  const handlePasswordSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      const response = await fetch("/api/admin/verify-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
-      });
-
-      if (response.ok) {
-        setIsAuthenticated(true);
-        sessionStorage.setItem("admin_authenticated", "true");
-        setPasswordError(false);
-      } else {
-        setPasswordError(true);
+    let cancelled = false;
+    (async () => {
+      try {
+        const response = await fetch("/api/admin/user-stats", {
+          credentials: "include",
+        });
+        if (!cancelled) setIsAuthenticated(response.ok);
+      } catch (error) {
+        console.error("Admin access check failed:", error);
+        if (!cancelled) setIsAuthenticated(false);
+      } finally {
+        if (!cancelled) setCheckingAuth(false);
       }
-    } catch (error) {
-      console.error("Auth error:", error);
-      setPasswordError(true);
-    }
-  };
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Fetch bounty overview
   const fetchBountyOverview = useCallback(async () => {
@@ -551,7 +540,7 @@ export default function AdminDashboard() {
     );
   }
 
-  // Show password screen if not authenticated
+  // Not a god user (or not signed in)
   if (!isAuthenticated) {
     return (
       <Layout
@@ -568,39 +557,15 @@ export default function AdminDashboard() {
                 Admin Access
               </h1>
               <p className="text-sm text-light-charcoal mt-2">
-                Enter password to access the admin dashboard
+                Please sign in with an admin account to use this dashboard.
               </p>
             </div>
-            <form onSubmit={handlePasswordSubmit} className="space-y-4">
-              <div>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    setPasswordError(false);
-                  }}
-                  placeholder="Enter password"
-                  className={`w-full px-4 py-3 bg-smoked-white dark:bg-light-black border rounded-lg text-light-black dark:text-white placeholder-light-charcoal focus:outline-none focus:ring-2 focus:ring-orange/50 ${
-                    passwordError
-                      ? "border-red-500"
-                      : "border-border-grey dark:border-dark-charcoal"
-                  }`}
-                  autoFocus
-                />
-                {passwordError && (
-                  <p className="text-red-500 text-sm mt-2">
-                    Incorrect password. Please try again.
-                  </p>
-                )}
-              </div>
-              <button
-                type="submit"
-                className="w-full bg-orange hover:bg-orange/90 text-white font-semibold py-3 rounded-lg transition-colors"
-              >
-                Access Dashboard
-              </button>
-            </form>
+            <a
+              href="/auth/login"
+              className="block w-full text-center bg-orange hover:bg-orange/90 text-white font-semibold py-3 rounded-lg transition-colors"
+            >
+              Sign in
+            </a>
           </div>
         </div>
       </Layout>
