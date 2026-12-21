@@ -644,6 +644,7 @@ export default function EditProfile() {
         body: JSON.stringify({
           address: connectedAccount.address,
           publicKey: connectedAccount.publicKey,
+          keyType: connectedAccount.keyType,
           signature,
           nonce,
         }),

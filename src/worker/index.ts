@@ -8,7 +8,7 @@ import { createAuth, corsOriginFor } from "./auth";
 import { notifySponsorAccountChange } from "./email";
 import { notifySponsorStatusChanged } from "./notifications";
 import { verifySignedMessage } from "@alephium/web3";
-import { walletAddressMatchesPublicKey } from "./wallet";
+import { resolveKeyType, walletAddressMatchesPublicKey } from "./wallet";
 import { ALPH_ADDRESS_ERROR, isValidAlphAddress } from "@/lib/alph-address";
 import { DAPP_LIST } from "./dappList";
 import {
@@ -3249,6 +3249,7 @@ async function handleUsersAPI(
       const body = (await request.json()) as {
         address: string;
         publicKey: string;
+        keyType?: string;
         signature: string;
         nonce: string;
       };
@@ -3283,14 +3284,22 @@ async function handleUsersAPI(
         });
       }
 
-      // Verify Alephium signature
+      // Verify Alephium signature with the wallet's key type (classic or
+      // groupless), so groupless wallets verify and derive correctly.
+      const keyType = resolveKeyType(body.keyType, body.address);
       const message = `Bind wallet to Alphland: ${body.nonce}`;
-      const isValid = verifySignedMessage(
-        message,
-        "alephium",
-        body.publicKey,
-        body.signature,
-      );
+      let isValid = false;
+      try {
+        isValid = verifySignedMessage(
+          message,
+          "alephium",
+          body.publicKey,
+          body.signature,
+          keyType,
+        );
+      } catch {
+        isValid = false;
+      }
       if (!isValid) {
         return new Response(JSON.stringify({ error: "Invalid signature" }), {
           status: 400,
@@ -3301,7 +3310,9 @@ async function handleUsersAPI(
       // The signature only proves control of publicKey; the bound address
       // must be the one that key controls, or anyone could sign with their
       // own key and bind someone else's (or a malformed) address.
-      if (!walletAddressMatchesPublicKey(body.address, body.publicKey)) {
+      if (
+        !walletAddressMatchesPublicKey(body.address, body.publicKey, keyType)
+      ) {
         return new Response(
           JSON.stringify({
             error: "The wallet address does not match the signing key",
