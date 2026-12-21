@@ -28,41 +28,6 @@ export const { useSession, signIn, signUp, signOut } = authClient;
  * Helper functions for authentication
  */
 
-// Sign up with email and password
-export async function signUpWithEmail(
-  email: string,
-  password: string,
-  name: string = "",
-) {
-  try {
-    const result = await authClient.signUp.email({
-      email,
-      password,
-      name,
-      callbackURL: "/bounty?verified=true", // Redirect with verified flag after email verification
-    });
-    return { success: true, data: result };
-  } catch (error) {
-    console.error("Sign up error:", error);
-    return { success: false, error };
-  }
-}
-
-// Sign in with email and password
-export async function signInWithEmail(email: string, password: string) {
-  try {
-    const result = await authClient.signIn.email({
-      email,
-      password,
-      callbackURL: "/bounty", // Redirect to bounty list after login
-    });
-    return { success: true, data: result };
-  } catch (error) {
-    console.error("Sign in error:", error);
-    return { success: false, error };
-  }
-}
-
 // Sign in with Google
 export async function signInWithGoogle() {
   try {
