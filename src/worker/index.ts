@@ -955,7 +955,9 @@ const worker = {
         });
       }
 
-      // Recent earners endpoint - users with submissions in past week
+      // Recent earners: users who won on a live bounty in the past week.
+      // This used to count any submission, so posting anything (including
+      // to a bounty later deleted as spam) put an account on the homepage.
       if (url.pathname === "/api/recent-earners") {
         try {
           const oneWeekAgo = Math.floor(Date.now() / 1000) - 7 * 24 * 60 * 60;
@@ -967,14 +969,17 @@ const worker = {
               u.image,
               up.username,
               u.image as avatar_url,
+              COUNT(s.id) as win_count,
               COUNT(s.id) as submission_count
             FROM bounty_submissions s
+            JOIN bounties b ON b.id = s.bounty_id
             JOIN user u ON s.user_id = u.id
             LEFT JOIN user_profiles up ON u.id = up.user_id
-            WHERE s.created_at >= ?
+            WHERE s.is_winner = 1
+              AND b.status != 'deleted'
+              AND COALESCE(s.reviewed_at, s.updated_at) >= ?
             GROUP BY u.id, u.name, u.image, up.username
-            HAVING COUNT(s.id) >= 1
-            ORDER BY submission_count DESC
+            ORDER BY win_count DESC
             LIMIT 10`,
           )
             .bind(oneWeekAgo)

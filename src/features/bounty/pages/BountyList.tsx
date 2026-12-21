@@ -48,7 +48,7 @@ export default function BountyList() {
       image: string | null;
       username: string | null;
       avatar_url: string | null;
-      submission_count: number;
+      win_count: number;
     }>
   >([]);
 
@@ -702,9 +702,8 @@ export default function BountyList() {
                                 {displayName}
                               </p>
                               <p className="text-xs text-light-charcoal dark:text-lightgrey">
-                                {earner.submission_count} submission
-                                {earner.submission_count !== 1 ? "s" : ""} this
-                                week
+                                {earner.win_count} win
+                                {earner.win_count !== 1 ? "s" : ""} this week
                               </p>
                             </div>
                           </span>

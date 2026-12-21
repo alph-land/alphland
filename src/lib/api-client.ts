@@ -608,7 +608,7 @@ class ApiClient {
     return this.request("/api/bounty-overview");
   }
 
-  // Recent Earners - users with >1 submission in past week
+  // Recent Earners - users who won on a live bounty in the past week
   async getRecentEarners(): Promise<{
     earners: Array<{
       id: string;
@@ -616,6 +616,8 @@ class ApiClient {
       image: string | null;
       username: string | null;
       avatar_url: string | null;
+      win_count: number;
+      /** Same value as win_count, kept for older clients. */
       submission_count: number;
     }>;
   }> {
