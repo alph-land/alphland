@@ -121,7 +121,9 @@ export function createAuth(
     },
 
     emailAndPassword: {
-      enabled: true,
+      // Off: the site signs in with email codes and Google only. Password
+      // sign-in and sign-up were unused by the UI but still reachable.
+      enabled: false,
       requireEmailVerification: false, // Must be false for free tier (CPU limit)
       sendResetPassword: ({ user, url }) => {
         // CRITICAL: Returns immediately with resolved promise
