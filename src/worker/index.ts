@@ -3,6 +3,7 @@
  * This worker handles API requests and connects to D1 database
  */
 import { checkAuthRateLimit, pruneRateLimits } from "./rate-limit";
+import { isPublicApiRoute } from "./api-access";
 import { createAuth, corsOriginFor } from "./auth";
 import { notifySponsorAccountChange } from "./email";
 import { notifySponsorStatusChanged } from "./notifications";
@@ -78,6 +79,18 @@ const worker = {
     // Handle preflight requests
     if (request.method === "OPTIONS") {
       return new Response(null, { headers: corsHeaders });
+    }
+
+    // Default deny: any /api/* route not on the public list needs a session.
+    if (
+      url.pathname.startsWith("/api/") &&
+      !isPublicApiRoute(request.method, url.pathname) &&
+      !(await getSessionUserId(env, request))
+    ) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json", ...corsHeaders },
+      });
     }
 
     // Route handling
