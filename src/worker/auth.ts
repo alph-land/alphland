@@ -264,6 +264,10 @@ export function createAuth(
       emailOTP({
         otpLength: 6,
         expiresIn: 300, // 5 minutes
+        // Explicit rather than relying on the default. better-auth's own
+        // counter is read-then-write and can be raced; the atomic per-email
+        // limit in rate-limit.ts is what actually stops parallel guessing.
+        allowedAttempts: 3,
         sendVerificationOTP: async ({
           email,
           otp,

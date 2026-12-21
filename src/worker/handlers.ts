@@ -2708,6 +2708,20 @@ export async function handleUserDeletionAPI(
       });
     }
 
+    const sessionUserId = await getSessionUserId(env, request);
+    if (!sessionUserId) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
+        headers: corsHeaders,
+      });
+    }
+    if (userId !== sessionUserId && !(await isGodUser(env, sessionUserId))) {
+      return new Response(JSON.stringify({ error: "Forbidden" }), {
+        status: 403,
+        headers: corsHeaders,
+      });
+    }
+
     try {
       // Begin deletion process
       // 1. Delete user profile
@@ -3028,229 +3042,37 @@ export async function handleAccountLinkingAPI(
   url: URL,
 ): Promise<Response> {
   const pathname = url.pathname;
-  const {
-    checkAccountConflict,
-    createAccountLinkRequest,
-    getAccountLinkRequest,
-    linkAccounts,
-    rejectAccountLinkRequest,
-    getUserConnectedAccounts,
-    disconnectAccount,
-  } = await import("./account-linking");
+  const { getUserConnectedAccounts, disconnectAccount } = await import(
+    "./account-linking"
+  );
 
-  // POST /api/account-linking/check - Check if email has account conflict
-  if (request.method === "POST" && pathname === "/api/account-linking/check") {
-    try {
-      const body = (await request.json()) as any;
-      const { email, providerId } = body;
-
-      if (!email || !providerId) {
-        return new Response(
-          JSON.stringify({ error: "email and providerId are required" }),
-          {
-            status: 400,
-            headers: corsHeaders,
-          },
-        );
-      }
-
-      const result = await checkAccountConflict(env.DB, email, providerId);
-
-      return new Response(JSON.stringify(result), {
-        headers: corsHeaders,
-      });
-    } catch (error) {
-      console.error("Error checking account conflict:", error);
-      return new Response(
-        JSON.stringify({ error: "Failed to check account conflict" }),
-        {
-          status: 500,
-          headers: corsHeaders,
-        },
-      );
-    }
-  }
-
-  // POST /api/account-linking/request - Create account link request
+  // The link-request flow (/check, /request, /request/:token, /confirm,
+  // /reject) trusted a client-supplied user ID and provider account, which let
+  // anyone attach their own Google login to any user. Nothing in the frontend
+  // starts that flow, so it is switched off rather than patched.
   if (
-    request.method === "POST" &&
-    pathname === "/api/account-linking/request"
+    pathname === "/api/account-linking/check" ||
+    pathname === "/api/account-linking/request" ||
+    pathname === "/api/account-linking/confirm" ||
+    pathname === "/api/account-linking/reject" ||
+    pathname.startsWith("/api/account-linking/request/")
   ) {
-    try {
-      const body = (await request.json()) as any;
-      const { existingUserId, email, providerId, accountId, providerData } =
-        body;
-
-      if (!existingUserId || !email || !providerId || !accountId) {
-        return new Response(
-          JSON.stringify({
-            error:
-              "existingUserId, email, providerId, and accountId are required",
-          }),
-          {
-            status: 400,
-            headers: corsHeaders,
-          },
-        );
-      }
-
-      const linkRequest = await createAccountLinkRequest(
-        env.DB,
-        existingUserId,
-        email,
-        providerId,
-        accountId,
-        providerData,
-      );
-
-      return new Response(JSON.stringify({ linkRequest }), {
-        status: 201,
-        headers: corsHeaders,
-      });
-    } catch (error) {
-      console.error("Error creating account link request:", error);
-      return new Response(
-        JSON.stringify({ error: "Failed to create account link request" }),
-        {
-          status: 500,
-          headers: corsHeaders,
-        },
-      );
-    }
+    return new Response(
+      JSON.stringify({ error: "Account linking is disabled" }),
+      { status: 410, headers: corsHeaders },
+    );
   }
 
-  // GET /api/account-linking/request/:token - Get account link request
-  if (
-    request.method === "GET" &&
-    pathname.match(/^\/api\/account-linking\/request\/[^/]+$/)
-  ) {
-    try {
-      const token = pathname.split("/").pop();
-
-      if (!token) {
-        return new Response(JSON.stringify({ error: "Token is required" }), {
-          status: 400,
-          headers: corsHeaders,
-        });
-      }
-
-      const linkRequest = await getAccountLinkRequest(env.DB, token);
-
-      if (!linkRequest) {
-        return new Response(
-          JSON.stringify({ error: "Link request not found or expired" }),
-          {
-            status: 404,
-            headers: corsHeaders,
-          },
-        );
-      }
-
-      return new Response(JSON.stringify({ linkRequest }), {
-        headers: corsHeaders,
-      });
-    } catch (error) {
-      console.error("Error getting account link request:", error);
-      return new Response(
-        JSON.stringify({ error: "Failed to get account link request" }),
-        {
-          status: 500,
-          headers: corsHeaders,
-        },
-      );
-    }
+  // /connected and /disconnect only act on the caller's own account
+  const sessionUserId = await getSessionUserId(env, request);
+  if (!sessionUserId) {
+    return new Response(JSON.stringify({ error: "Unauthorized" }), {
+      status: 401,
+      headers: corsHeaders,
+    });
   }
-
-  // POST /api/account-linking/confirm - Confirm and link accounts
-  if (
-    request.method === "POST" &&
-    pathname === "/api/account-linking/confirm"
-  ) {
-    try {
-      const body = (await request.json()) as any;
-      const { token } = body;
-
-      if (!token) {
-        return new Response(JSON.stringify({ error: "Token is required" }), {
-          status: 400,
-          headers: corsHeaders,
-        });
-      }
-
-      const linkRequest = await getAccountLinkRequest(env.DB, token);
-
-      if (!linkRequest) {
-        return new Response(
-          JSON.stringify({ error: "Link request not found or expired" }),
-          {
-            status: 404,
-            headers: corsHeaders,
-          },
-        );
-      }
-
-      const result = await linkAccounts(env.DB, linkRequest);
-
-      if (!result.success) {
-        return new Response(JSON.stringify({ error: result.error }), {
-          status: 400,
-          headers: corsHeaders,
-        });
-      }
-
-      return new Response(
-        JSON.stringify({
-          success: true,
-          message: "Accounts linked successfully",
-        }),
-        {
-          headers: corsHeaders,
-        },
-      );
-    } catch (error) {
-      console.error("Error confirming account link:", error);
-      return new Response(
-        JSON.stringify({ error: "Failed to link accounts" }),
-        {
-          status: 500,
-          headers: corsHeaders,
-        },
-      );
-    }
-  }
-
-  // POST /api/account-linking/reject - Reject account link request
-  if (request.method === "POST" && pathname === "/api/account-linking/reject") {
-    try {
-      const body = (await request.json()) as any;
-      const { token } = body;
-
-      if (!token) {
-        return new Response(JSON.stringify({ error: "Token is required" }), {
-          status: 400,
-          headers: corsHeaders,
-        });
-      }
-
-      await rejectAccountLinkRequest(env.DB, token);
-
-      return new Response(
-        JSON.stringify({ success: true, message: "Link request rejected" }),
-        {
-          headers: corsHeaders,
-        },
-      );
-    } catch (error) {
-      console.error("Error rejecting account link:", error);
-      return new Response(
-        JSON.stringify({ error: "Failed to reject link request" }),
-        {
-          status: 500,
-          headers: corsHeaders,
-        },
-      );
-    }
-  }
+  const canActOn = async (targetUserId: string) =>
+    targetUserId === sessionUserId || (await isGodUser(env, sessionUserId));
 
   // GET /api/account-linking/connected/:userId - Get connected accounts
   if (
@@ -3263,6 +3085,13 @@ export async function handleAccountLinkingAPI(
       if (!userId) {
         return new Response(JSON.stringify({ error: "User ID is required" }), {
           status: 400,
+          headers: corsHeaders,
+        });
+      }
+
+      if (!(await canActOn(userId))) {
+        return new Response(JSON.stringify({ error: "Forbidden" }), {
+          status: 403,
           headers: corsHeaders,
         });
       }
@@ -3301,6 +3130,13 @@ export async function handleAccountLinkingAPI(
             headers: corsHeaders,
           },
         );
+      }
+
+      if (!(await canActOn(userId))) {
+        return new Response(JSON.stringify({ error: "Forbidden" }), {
+          status: 403,
+          headers: corsHeaders,
+        });
       }
 
       const result = await disconnectAccount(env.DB, userId, accountId);
@@ -3910,6 +3746,32 @@ function slugify(name: string): string {
     .slice(0, 80);
 }
 
+const MAX_SUBMITTED_IMAGE_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Accepts only real raster images: WebP, plus PNG/JPEG because browsers
+ * without WebP canvas encoding (Safari) fall back to PNG. Rejects anything
+ * else, e.g. HTML or SVG renamed to .webp. Returns an error string or null.
+ */
+function checkSubmittedImage(dataUrl: unknown): string | null {
+  if (typeof dataUrl !== "string") return "must be a base64 data URL";
+  const b64 = stripDataUrl(dataUrl);
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) return "invalid base64";
+  if ((b64.length * 3) / 4 > MAX_SUBMITTED_IMAGE_BYTES) {
+    return "file is larger than 8 MB";
+  }
+  let head: string;
+  try {
+    head = atob(b64.slice(0, 24));
+  } catch {
+    return "invalid base64";
+  }
+  const isWebp = head.startsWith("RIFF") && head.slice(8, 12) === "WEBP";
+  const isPng = head.startsWith("\x89PNG\r\n\x1a\n");
+  const isJpeg = head.startsWith("\xff\xd8\xff");
+  return isWebp || isPng || isJpeg ? null : "must be a WebP, PNG or JPEG image";
+}
+
 function stripDataUrl(dataUrl: string): string {
   return dataUrl.replace(/^data:[^;]+;base64,/, "");
 }
@@ -3995,7 +3857,43 @@ export async function handleSubmitDappAPI(
   if (body.short_description.trim().length > 60) {
     return json({ error: "short_description exceeds 60 characters" }, 400);
   }
+  if (body.name.trim().length > 80) {
+    return json({ error: "name exceeds 80 characters" }, 400);
+  }
+  if (body.description.trim().length > 5000) {
+    return json({ error: "description exceeds 5000 characters" }, 400);
+  }
+  if (
+    !Array.isArray(body.tags) ||
+    body.tags.length > 10 ||
+    body.tags.some((t) => typeof t !== "string" || t.length > 40)
+  ) {
+    return json({ error: "tags must be at most 10 short strings" }, 400);
+  }
 
+  for (const [label, dataUrl] of [
+    ["logo image", body.logoImage],
+    ["banner image", body.bannerImage],
+    ["preview image", body.previewImage],
+  ] as const) {
+    const problem = checkSubmittedImage(dataUrl);
+    if (problem) return json({ error: `${label}: ${problem}` }, 400);
+  }
+
+  // The form is public, so cap how many PRs it can open overall. Checked
+  // after validation so malformed requests don't use up the allowance.
+  const { rateLimitHit } = await import("./rate-limit");
+  if (
+    !(await rateLimitHit(env, "submit-dapp:hour", 10, 3600)) ||
+    !(await rateLimitHit(env, "submit-dapp:day", 30, 86400))
+  ) {
+    return json(
+      { error: "Too many submissions right now. Please try again later." },
+      429,
+    );
+  }
+
+  let createdBranch: string | null = null;
   try {
     const token = env.GITHUB_ISSUES_TOKEN;
     const repo = "alph-land/alphland";
@@ -4018,6 +3916,7 @@ export async function handleSubmitDappAPI(
       method: "POST",
       body: JSON.stringify({ ref: `refs/heads/${branchName}`, sha: baseSha }),
     });
+    createdBranch = branchName;
 
     // 3. Upload images
     await putRepoFile(
@@ -4140,6 +4039,18 @@ ${body.description}
     return json({ prUrl: pr.html_url, prNumber: pr.number });
   } catch (err) {
     console.error("[submit-dapp] error:", err);
+    // Don't leave half-built branches behind in the repo.
+    if (createdBranch) {
+      try {
+        await githubApiFetch(
+          `/repos/alph-land/alphland/git/refs/heads/${createdBranch}`,
+          env.GITHUB_ISSUES_TOKEN,
+          { method: "DELETE" },
+        );
+      } catch (cleanupErr) {
+        console.error("[submit-dapp] branch cleanup failed:", cleanupErr);
+      }
+    }
     return json(
       { error: err instanceof Error ? err.message : "Internal server error" },
       500,

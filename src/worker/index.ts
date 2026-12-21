@@ -2,6 +2,7 @@
  * Cloudflare Worker for Alphland API
  * This worker handles API requests and connects to D1 database
  */
+import { checkAuthRateLimit, pruneRateLimits } from "./rate-limit";
 import { createAuth, corsOriginFor } from "./auth";
 import { notifySponsorAccountChange } from "./email";
 import { notifySponsorStatusChanged } from "./notifications";
@@ -84,15 +85,13 @@ const worker = {
       // Handle auth routes - create fresh auth instance per request
       // D1 binding is only available within request context
       if (url.pathname.startsWith("/api/auth/")) {
-        console.log(`[AUTH] ${request.method} ${url.pathname}${url.search}`);
-        console.log(
-          `[AUTH] GOOGLE_CLIENT_ID: ${env.GOOGLE_CLIENT_ID ? "SET" : "NOT SET"}`,
-        );
-        console.log(
-          `[AUTH] GOOGLE_CLIENT_SECRET: ${env.GOOGLE_CLIENT_SECRET ? "SET" : "NOT SET"}`,
-        );
-        console.log(`[AUTH] BETTER_AUTH_URL: ${env.BETTER_AUTH_URL}`);
-
+        const limited = await checkAuthRateLimit(env, request, url.pathname);
+        if (limited) {
+          return new Response(JSON.stringify({ error: limited }), {
+            status: 429,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
         try {
           const auth = createAuth(
             env.DB,
@@ -108,18 +107,15 @@ const worker = {
             _ctx, // Pass ExecutionContext for background email sending
           );
 
-          console.log("[AUTH] Auth instance created successfully");
-
           // Handle auth endpoints using better-auth
           const response = await auth.handler(request);
-          console.log(`[AUTH] Response status: ${response.status}`);
+          // Path and status only: the query string carries OAuth codes and
+          // verification tokens, and headers/body carry the session token.
           console.log(
-            `[AUTH] Response headers:`,
-            Object.fromEntries(response.headers),
+            `[AUTH] ${request.method} ${url.pathname} -> ${response.status}`,
           );
 
           const responseText = await response.text();
-          console.log(`[AUTH] Response body:`, responseText.substring(0, 200));
 
           // Add CORS headers to auth responses (for non-redirect responses)
           if (response.status < 300 || response.status >= 400) {
@@ -1222,6 +1218,8 @@ const worker = {
     // schedule: this handler fires hourly.
     await runBountyReminders(env);
 
+    await pruneRateLimits(env);
+
     const EXPLORER = "https://lb-fullnode-alephium.notrustverify.ch";
     const MAX_WINDOW_MS = 2 * 60 * 60_000; // process at most 2 hours per run
     const now = Date.now();
@@ -2213,7 +2211,7 @@ async function handleBountiesAPI(
         .bind(bounty.sponsor_id)
         .first()) as { user_id: string } | null;
 
-      if (owningSponsor && owningSponsor.user_id !== sessionUserId) {
+      if (!owningSponsor || owningSponsor.user_id !== sessionUserId) {
         const isGod = await isGodUser(env, sessionUserId);
         if (!isGod) {
           return new Response(JSON.stringify({ error: "Forbidden" }), {
@@ -2306,7 +2304,7 @@ async function handleBountiesAPI(
         .bind(oldBounty.sponsor_id)
         .first()) as { user_id: string } | null;
 
-      if (owningSponsor && owningSponsor.user_id !== sessionUserId) {
+      if (!owningSponsor || owningSponsor.user_id !== sessionUserId) {
         const isGod = await isGodUser(env, sessionUserId);
         if (!isGod) {
           return new Response(JSON.stringify({ error: "Forbidden" }), {
