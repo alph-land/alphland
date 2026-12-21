@@ -32,18 +32,21 @@ async function incrementWindow(
   return row?.count ?? 0;
 }
 
+export type RateLimitResult = "ok" | "limited" | "unavailable";
+
 /**
- * Records one hit against `key` and returns true while the caller is still
- * within `limit` hits per `windowSec`. Creates the table on first use. If D1
- * itself is failing the request is allowed through (logged), since the
- * protected endpoints cannot work without D1 anyway.
+ * Records one hit against `key`: "ok" while the caller is within `limit` hits
+ * per `windowSec`, "limited" beyond that. Creates the table on first use.
+ * Returns "unavailable" when D1 fails, and callers must then refuse the
+ * request: failing open would switch off the guess limit exactly when the
+ * counter cannot be trusted.
  */
 export async function rateLimitHit(
   env: Env,
   key: string,
   limit: number,
   windowSec: number,
-): Promise<boolean> {
+): Promise<RateLimitResult> {
   try {
     let count: number;
     try {
@@ -52,12 +55,15 @@ export async function rateLimitHit(
       await env.DB.prepare(CREATE_TABLE_SQL).run();
       count = await incrementWindow(env, key, windowSec);
     }
-    return count <= limit;
+    return count <= limit ? "ok" : "limited";
   } catch (err) {
-    console.error("[rate-limit] D1 error, allowing request:", err);
-    return true;
+    console.error("[rate-limit] D1 error, refusing request:", err);
+    return "unavailable";
   }
 }
+
+export const BUSY_MESSAGE =
+  "The service is busy right now. Please try again in a moment.";
 
 /** Drops windows older than a day. Called from the hourly cron. */
 export async function pruneRateLimits(env: Env): Promise<void> {
@@ -90,13 +96,14 @@ const CREDENTIAL_CHECK_PATHS = new Set([
 
 /**
  * Per-email limits on better-auth's email-OTP and password endpoints.
- * Returns an error message when the request must be rejected, else null.
+ * Returns the error response to send (429 over the limit, 503 when the
+ * limiter is unavailable), or null to let the request through.
  */
 export async function checkAuthRateLimit(
   env: Env,
   request: Request,
   pathname: string,
-): Promise<string | null> {
+): Promise<{ status: number; error: string } | null> {
   if (request.method !== "POST") return null;
   const isSend = OTP_SEND_PATHS.has(pathname);
   const isCheck = CREDENTIAL_CHECK_PATHS.has(pathname);
@@ -113,10 +120,17 @@ export async function checkAuthRateLimit(
   }
   if (!email) return null;
 
-  if (isSend) {
-    const ok = await rateLimitHit(env, `otp-send:${email}`, 5, FIFTEEN_MIN);
-    return ok ? null : "Too many codes requested. Try again in 15 minutes.";
+  const result = isSend
+    ? await rateLimitHit(env, `otp-send:${email}`, 5, FIFTEEN_MIN)
+    : await rateLimitHit(env, `auth-check:${email}`, 8, FIFTEEN_MIN);
+  if (result === "unavailable") return { status: 503, error: BUSY_MESSAGE };
+  if (result === "limited") {
+    return {
+      status: 429,
+      error: isSend
+        ? "Too many codes requested. Try again in 15 minutes."
+        : "Too many attempts. Try again in 15 minutes.",
+    };
   }
-  const ok = await rateLimitHit(env, `auth-check:${email}`, 8, FIFTEEN_MIN);
-  return ok ? null : "Too many attempts. Try again in 15 minutes.";
+  return null;
 }

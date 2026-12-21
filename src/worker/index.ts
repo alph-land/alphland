@@ -100,8 +100,8 @@ const worker = {
       if (url.pathname.startsWith("/api/auth/")) {
         const limited = await checkAuthRateLimit(env, request, url.pathname);
         if (limited) {
-          return new Response(JSON.stringify({ error: limited }), {
-            status: 429,
+          return new Response(JSON.stringify({ error: limited.error }), {
+            status: limited.status,
             headers: { ...corsHeaders, "Content-Type": "application/json" },
           });
         }

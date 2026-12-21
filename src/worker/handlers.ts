@@ -3882,15 +3882,19 @@ export async function handleSubmitDappAPI(
 
   // The form is public, so cap how many PRs it can open overall. Checked
   // after validation so malformed requests don't use up the allowance.
-  const { rateLimitHit } = await import("./rate-limit");
-  if (
-    !(await rateLimitHit(env, "submit-dapp:hour", 10, 3600)) ||
-    !(await rateLimitHit(env, "submit-dapp:day", 30, 86400))
-  ) {
-    return json(
-      { error: "Too many submissions right now. Please try again later." },
-      429,
-    );
+  const { rateLimitHit, BUSY_MESSAGE } = await import("./rate-limit");
+  for (const [key, limit, windowSec] of [
+    ["submit-dapp:hour", 10, 3600],
+    ["submit-dapp:day", 30, 86400],
+  ] as const) {
+    const result = await rateLimitHit(env, key, limit, windowSec);
+    if (result === "unavailable") return json({ error: BUSY_MESSAGE }, 503);
+    if (result === "limited") {
+      return json(
+        { error: "Too many submissions right now. Please try again later." },
+        429,
+      );
+    }
   }
 
   let createdBranch: string | null = null;
