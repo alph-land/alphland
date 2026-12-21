@@ -104,3 +104,57 @@ describe("/api/notification-mutes", () => {
     expect(writes[0].args[1]).toBe("victim");
   });
 });
+
+describe("/api/proof-of-work", () => {
+  const work = {
+    user_id: "victim",
+    username: "victim",
+    title: "t",
+    description: "d",
+    skills: ["x"],
+    link: "https://example.com",
+  };
+
+  it("rejects anonymous writes", async () => {
+    for (const [path, method] of [
+      ["/api/proof-of-work", "POST"],
+      ["/api/proof-of-work/w1", "PUT"],
+      ["/api/proof-of-work/w1", "DELETE"],
+    ] as const) {
+      const { res, writes } = await send(null, path, { method, body: work });
+      expect(res.status).toBe(401);
+      expect(writes).toHaveLength(0);
+    }
+  });
+
+  it("refuses to create, edit or delete another user's entries", async () => {
+    for (const [path, method] of [
+      ["/api/proof-of-work", "POST"],
+      ["/api/proof-of-work/w1", "PUT"],
+      ["/api/proof-of-work/w1", "DELETE"],
+    ] as const) {
+      const { res, writes } = await send("attacker", path, {
+        method,
+        body: work,
+      });
+      expect(res.status).toBe(403);
+      expect(writes).toHaveLength(0);
+    }
+  });
+
+  it("lets the owner edit and delete their entry", async () => {
+    for (const method of ["PUT", "DELETE"]) {
+      const { res, writes } = await send("victim", "/api/proof-of-work/w1", {
+        method,
+        body: { title: "new" },
+      });
+      expect(res.status).toBe(200);
+      expect(writes).toHaveLength(1);
+    }
+  });
+
+  it("keeps reads public", async () => {
+    const { res } = await send(null, "/api/proof-of-work/victim");
+    expect(res.status).toBe(200);
+  });
+});

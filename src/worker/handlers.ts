@@ -3596,10 +3596,40 @@ export async function handleProofOfWorkAPI(
     });
   }
 
+  // Everything below writes, and only to the session's own entries.
+  const sessionUserId = await getSessionUserId(env, request);
+  if (!sessionUserId) {
+    return new Response(JSON.stringify({ error: "Unauthorized" }), {
+      status: 401,
+      headers: corsHeaders,
+    });
+  }
+  const forbidden = () =>
+    new Response(JSON.stringify({ error: "Forbidden" }), {
+      status: 403,
+      headers: corsHeaders,
+    });
+  // null when the entry exists and belongs to the session, else the response
+  const ownershipError = async (id: string | undefined) => {
+    const work = (await env.DB.prepare(
+      `SELECT user_id FROM proof_of_work WHERE id = ?`,
+    )
+      .bind(id)
+      .first()) as { user_id: string } | null;
+    if (!work) {
+      return new Response(
+        JSON.stringify({ error: "Proof of work not found" }),
+        { status: 404, headers: corsHeaders },
+      );
+    }
+    return work.user_id === sessionUserId ? null : forbidden();
+  };
+
   // POST /api/proof-of-work - Create new proof of work
   if (request.method === "POST" && pathname === "/api/proof-of-work") {
     try {
       const body = (await request.json()) as any;
+      if (body.user_id && body.user_id !== sessionUserId) return forbidden();
 
       console.log("Received proof of work data:", {
         user_id: body.user_id,
@@ -3697,6 +3727,8 @@ export async function handleProofOfWorkAPI(
   ) {
     try {
       const id = pathname.split("/").pop();
+      const denied = await ownershipError(id);
+      if (denied) return denied;
       const body = (await request.json()) as any;
       const now = Math.floor(Date.now() / 1000);
 
@@ -3771,6 +3803,8 @@ export async function handleProofOfWorkAPI(
   ) {
     try {
       const id = pathname.split("/").pop();
+      const denied = await ownershipError(id);
+      if (denied) return denied;
 
       await env.DB.prepare(`DELETE FROM proof_of_work WHERE id = ?`)
         .bind(id)
