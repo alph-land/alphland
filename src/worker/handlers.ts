@@ -1299,6 +1299,25 @@ export async function handleCommentsAPI(
     });
   }
 
+  // Likes are recorded under the client-named user_id, which must be the
+  // session's own. Returns null when it is, else the response to send.
+  const likeIdentityError = async (userId: string) => {
+    const sessionUserId = await getSessionUserId(env, request);
+    if (!sessionUserId) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
+        headers: corsHeaders,
+      });
+    }
+    if (userId !== sessionUserId) {
+      return new Response(JSON.stringify({ error: "Forbidden" }), {
+        status: 403,
+        headers: corsHeaders,
+      });
+    }
+    return null;
+  };
+
   // POST /api/comments/:id/like - Like a comment
   if (
     request.method === "POST" &&
@@ -1314,6 +1333,8 @@ export async function handleCommentsAPI(
         headers: corsHeaders,
       });
     }
+    const denied = await likeIdentityError(body.user_id);
+    if (denied) return denied;
 
     // Get current comment with liked_by field
     const comment = await env.DB.prepare(
@@ -1422,6 +1443,8 @@ export async function handleCommentsAPI(
         headers: corsHeaders,
       });
     }
+    const denied = await likeIdentityError(userId);
+    if (denied) return denied;
 
     // Get current comment with liked_by field
     const comment = await env.DB.prepare(

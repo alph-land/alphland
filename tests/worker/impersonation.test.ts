@@ -158,3 +158,38 @@ describe("/api/proof-of-work", () => {
     expect(res.status).toBe(200);
   });
 });
+
+describe("/api/comments/:id/like", () => {
+  const like = (session: string | null, method: string) =>
+    send(
+      session,
+      method === "POST"
+        ? "/api/comments/c1/like"
+        : "/api/comments/c1/like?user_id=victim",
+      { method, body: method === "POST" ? { user_id: "victim" } : undefined },
+    );
+
+  it("rejects anonymous likes and unlikes", async () => {
+    for (const method of ["POST", "DELETE"]) {
+      const { res, writes } = await like(null, method);
+      expect(res.status).toBe(401);
+      expect(writes).toHaveLength(0);
+    }
+  });
+
+  it("refuses to like or unlike as another user", async () => {
+    for (const method of ["POST", "DELETE"]) {
+      const { res, writes } = await like("attacker", method);
+      expect(res.status).toBe(403);
+      expect(writes).toHaveLength(0);
+    }
+  });
+
+  it("lets a user like and unlike as themselves", async () => {
+    const liked = await like("victim", "POST");
+    expect(liked.res.status).toBe(201);
+    expect(JSON.parse(liked.writes[0].args[0])).toEqual(["victim"]);
+    const unliked = await like("victim", "DELETE");
+    expect(unliked.res.status).toBe(200);
+  });
+});
