@@ -55,20 +55,25 @@ export default async function handler(
     const { access_token } = tokenData;
 
     // Return the token to Decap CMS via postMessage
-    // This HTML page will send the token back to the CMS window
+    // This HTML page will send the token back to the CMS window. The CMS
+    // (/admin, base_url: window.location.origin) always shares this page's
+    // origin, so the token only ever goes there: any other opener could have
+    // started the flow itself and would otherwise be handed the token.
     const script = `
       <script>
         (function() {
+          var origin = window.location.origin;
+          if (!window.opener) return;
           function receiveMessage(e) {
-            console.log("receiveMessage %o", e);
+            if (e.origin !== origin || e.source !== window.opener) return;
             window.opener.postMessage(
               'authorization:github:success:${JSON.stringify({ token: access_token, provider: "github" })}',
-              e.origin
+              origin
             );
             window.removeEventListener("message", receiveMessage, false);
           }
           window.addEventListener("message", receiveMessage, false);
-          window.opener.postMessage("authorizing:github", "*");
+          window.opener.postMessage("authorizing:github", origin);
         })();
       </script>
     `;
