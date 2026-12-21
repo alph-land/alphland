@@ -2505,6 +2505,21 @@ export async function handleNotificationPreferencesAPI(
 ): Promise<Response> {
   const pathname = url.pathname;
 
+  // Every route here reads or changes one user's mutes, and the client names
+  // that user; it must be the session's own.
+  const sessionUserId = await getSessionUserId(env, request);
+  if (!sessionUserId) {
+    return new Response(JSON.stringify({ error: "Unauthorized" }), {
+      status: 401,
+      headers: corsHeaders,
+    });
+  }
+  const forbidden = () =>
+    new Response(JSON.stringify({ error: "Forbidden" }), {
+      status: 403,
+      headers: corsHeaders,
+    });
+
   // GET /api/notification-mutes/check - Check if notifications are muted
   if (
     request.method === "GET" &&
@@ -2522,6 +2537,7 @@ export async function handleNotificationPreferencesAPI(
         },
       );
     }
+    if (userId !== sessionUserId) return forbidden();
 
     const mute = await env.DB.prepare(
       `SELECT id FROM notification_mutes WHERE user_id = ? AND bounty_id = ?`,
@@ -2538,6 +2554,15 @@ export async function handleNotificationPreferencesAPI(
   if (request.method === "POST" && pathname === "/api/notification-mutes") {
     const body = (await request.json()) as any;
     const now = Math.floor(Date.now() / 1000);
+
+    if (!body.bounty_id) {
+      return new Response(JSON.stringify({ error: "bounty_id is required" }), {
+        status: 400,
+        headers: corsHeaders,
+      });
+    }
+    if (body.user_id && body.user_id !== sessionUserId) return forbidden();
+    body.user_id = sessionUserId;
 
     // Check if already muted
     const existing = await env.DB.prepare(
@@ -2591,6 +2616,7 @@ export async function handleNotificationPreferencesAPI(
         },
       );
     }
+    if (userId !== sessionUserId) return forbidden();
 
     await env.DB.prepare(
       `DELETE FROM notification_mutes WHERE user_id = ? AND bounty_id = ?`,
