@@ -42,6 +42,7 @@ function makeEnv() {
             return {
               user_id: "winner",
               bounty_id: "b1",
+              created_at: 1_797_700_000,
               wallet_address: "1DrDBaLDkxpJKQYXeGmpBjBnbUwFHnJgDBHZW1xhbCyF9",
             };
           if (sql.includes("JOIN bounties b ON bs.bounty_id = b.id"))
@@ -83,6 +84,9 @@ beforeEach(() => {
       ok: true,
       json: async () => ({
         blockHash: "b",
+        // Paid by the sponsor, after the submission above.
+        timestamp: (1_797_700_000 + 60) * 1000,
+        inputs: [{ address: "16oAUeyKTc8kTRfzmJVsEZj8Uuq9KWAzvQ1MmfU4y4qv" }],
         outputs: [
           {
             address: "1DrDBaLDkxpJKQYXeGmpBjBnbUwFHnJgDBHZW1xhbCyF9",

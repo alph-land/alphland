@@ -1,4 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+// A realistic payment: made after the submission, by the sponsor.
+const SUBMITTED_AT = 1_797_700_000;
+const SPONSOR_WALLET = "16oAUeyKTc8kTRfzmJVsEZj8Uuq9KWAzvQ1MmfU4y4qv";
 import { handleSubmissionsAPI } from "@/worker/handlers";
 
 /**
@@ -41,6 +45,7 @@ function makeEnv(opts: {
             return {
               user_id: "winner",
               bounty_id: "b1",
+              created_at: SUBMITTED_AT,
               wallet_address: walletAddress,
             };
           }
@@ -91,6 +96,8 @@ beforeEach(() => {
       ok: true,
       json: async () => ({
         blockHash: "block1",
+        timestamp: (SUBMITTED_AT + 60) * 1000,
+        inputs: [{ address: SPONSOR_WALLET }],
         outputs: [
           {
             address: "1DrDBaLDkxpJKQYXeGmpBjBnbUwFHnJgDBHZW1xhbCyF9",
@@ -235,6 +242,8 @@ describe("PUT /api/submissions/:id — payment amount check", () => {
         ok: true,
         json: async () => ({
           blockHash: "block1",
+          timestamp: (SUBMITTED_AT + 60) * 1000,
+          inputs: [{ address: SPONSOR_WALLET }],
           outputs: [
             {
               address: "1DrDBaLDkxpJKQYXeGmpBjBnbUwFHnJgDBHZW1xhbCyF9",

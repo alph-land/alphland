@@ -4,6 +4,7 @@
  */
 import { convertAlphAmountWithDecimals } from "@alephium/web3";
 import { Env } from "./index";
+import { checkPayoutTx, type ExplorerTx } from "./payout";
 import {
   notifyUserSubmissionApproved,
   notifyUserSubmissionRejected,
@@ -715,7 +716,7 @@ export async function handleSubmissionsAPI(
     if (!godOverride && body.transaction_hash && body.status === "approved") {
       // Fetch submission + winner wallet address in one query
       const submissionWithWallet = (await env.DB.prepare(
-        `SELECT bs.user_id, bs.bounty_id, up.wallet_address
+        `SELECT bs.user_id, bs.bounty_id, bs.created_at, up.wallet_address
          FROM bounty_submissions bs
          LEFT JOIN user_profiles up ON bs.user_id = up.user_id
          WHERE bs.id = ?`,
@@ -724,6 +725,7 @@ export async function handleSubmissionsAPI(
         .first()) as {
         user_id: string;
         bounty_id: string;
+        created_at: number;
         wallet_address: string | null;
       } | null;
 
@@ -737,8 +739,23 @@ export async function handleSubmissionsAPI(
         );
       }
 
+      // Decimal, not float: 1.1 * 1e18 is 1100000000000000128, which would
+      // reject an exact 1.1 ALPH payment.
+      let expectedAtto: bigint | undefined;
+      if (body.reward_amount) {
+        expectedAtto = convertAlphAmountWithDecimals(
+          String(body.reward_amount),
+        );
+        if (expectedAtto === undefined) {
+          return new Response(
+            JSON.stringify({ error: "reward_amount must be a number" }),
+            { status: 400, headers: corsHeaders },
+          );
+        }
+      }
+
       // Call Alephium Explorer API to verify the transaction
-      let txData: any;
+      let txData: ExplorerTx;
       try {
         const txRes = await fetch(
           `https://backend.mainnet.alephium.org/transactions/${body.transaction_hash}`,
@@ -753,7 +770,7 @@ export async function handleSubmissionsAPI(
             { status: 400, headers: corsHeaders },
           );
         }
-        txData = await txRes.json();
+        txData = (await txRes.json()) as ExplorerTx;
       } catch {
         return new Response(
           JSON.stringify({
@@ -763,86 +780,19 @@ export async function handleSubmissionsAPI(
         );
       }
 
-      // Must be confirmed (has a blockHash)
-      if (!txData.blockHash) {
-        return new Response(
-          JSON.stringify({
-            error:
-              "Transaction is not confirmed yet. Please wait for it to be included in a block.",
-          }),
-          { status: 400, headers: corsHeaders },
-        );
-      }
-
-      // Find output matching the winner's wallet address (exact match first)
-      const outputs: any[] = txData.outputs || [];
-      let matchingOutput = outputs.find(
-        (o: any) => o.address === submissionWithWallet.wallet_address,
+      // Paid to the winner's own address, after the submission, by someone
+      // other than the winner, for at least the reward. No fallbacks.
+      const payoutError = checkPayoutTx(
+        txData,
+        submissionWithWallet.wallet_address,
+        Number(submissionWithWallet.created_at),
+        expectedAtto,
       );
-
-      // Fallback: groupless addresses (type 4) may resolve to a different
-      // group-specific address in the Explorer output. Verify via the
-      // address transaction history instead.
-      if (!matchingOutput) {
-        let addressContainsTx = false;
-        try {
-          const addrTxRes = await fetch(
-            `https://backend.mainnet.alephium.org/addresses/${encodeURIComponent(submissionWithWallet.wallet_address)}/transactions?page=1&limit=20`,
-            { headers: { Accept: "application/json" } },
-          );
-          if (addrTxRes.ok) {
-            const addrTxData: any[] = await addrTxRes.json();
-            addressContainsTx =
-              Array.isArray(addrTxData) &&
-              addrTxData.some((tx: any) => tx.hash === body.transaction_hash);
-          }
-        } catch {
-          // ignore — fall through to error below
-        }
-
-        if (!addressContainsTx) {
-          return new Response(
-            JSON.stringify({
-              error: `Transaction does not contain a payment to the winner's address (${submissionWithWallet.wallet_address}).`,
-            }),
-            { status: 400, headers: corsHeaders },
-          );
-        }
-
-        // Find the output with the largest amount as the matching output for
-        // amount verification (groupless address resolved to a different form)
-        matchingOutput = outputs.reduce((best: any, o: any) => {
-          if (!best) return o;
-          return BigInt(o.attoAlphAmount || "0") >
-            BigInt(best.attoAlphAmount || "0")
-            ? o
-            : best;
-        }, null);
-      }
-
-      // Verify amount if reward_amount is provided (1 ALPH = 10^18 attoALPH)
-      if (body.reward_amount) {
-        // Decimal, not float: 1.1 * 1e18 is 1100000000000000128, which would
-        // reject an exact 1.1 ALPH payment.
-        const expectedAtto = convertAlphAmountWithDecimals(
-          String(body.reward_amount),
-        );
-        if (expectedAtto === undefined) {
-          return new Response(
-            JSON.stringify({ error: "reward_amount must be a number" }),
-            { status: 400, headers: corsHeaders },
-          );
-        }
-        const actualAtto = BigInt(matchingOutput.attoAlphAmount || "0");
-        if (actualAtto < expectedAtto) {
-          const actualAlph = (Number(actualAtto) / 1e18).toFixed(4);
-          return new Response(
-            JSON.stringify({
-              error: `Payment amount mismatch. Expected ${body.reward_amount} ALPH but transaction only sent ${actualAlph} ALPH to the winner.`,
-            }),
-            { status: 400, headers: corsHeaders },
-          );
-        }
+      if (payoutError) {
+        return new Response(JSON.stringify({ error: payoutError }), {
+          status: 400,
+          headers: corsHeaders,
+        });
       }
     }
 
