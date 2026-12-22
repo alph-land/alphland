@@ -231,7 +231,7 @@ const YourPage = () => {
 ### Home Page Layout
 ```tsx
 <Layout isHome>
-  {/* isHome will use special HomeHeader */}
+  {/* isHome adds the site's JSON-LD (Organization, WebSite) for search engines; the header is the same as on every page */}
 </Layout>
 ```
 
