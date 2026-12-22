@@ -3858,28 +3858,62 @@ function slugify(name: string): string {
 const MAX_SUBMITTED_IMAGE_BYTES = 8 * 1024 * 1024;
 
 /**
- * Accepts only real raster images: WebP, plus PNG/JPEG because browsers
- * without WebP canvas encoding (Safari) fall back to PNG. Rejects anything
- * else, e.g. HTML or SVG renamed to .webp. Returns an error string or null.
+ * Accepts only complete WebP, PNG or JPEG files (PNG/JPEG because browsers
+ * without WebP canvas encoding fall back to PNG). The whole file is checked,
+ * not just its first bytes: the container must be well formed from start to
+ * end, and no HTML/SVG/script markers may appear anywhere in it, so a
+ * "polyglot" (a real image header with markup appended) is rejected too.
+ * Returns an error string or null.
  */
-function checkSubmittedImage(dataUrl: unknown): string | null {
+export function checkSubmittedImage(dataUrl: unknown): string | null {
   if (typeof dataUrl !== "string") return "must be a base64 data URL";
   const b64 = stripDataUrl(dataUrl);
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) return "invalid base64";
   if ((b64.length * 3) / 4 > MAX_SUBMITTED_IMAGE_BYTES) {
     return "file is larger than 8 MB";
   }
-  let head: string;
+  let bin: string;
   try {
-    head = atob(b64.slice(0, 24));
+    bin = atob(b64);
   } catch {
     return "invalid base64";
   }
-  const isWebp = head.startsWith("RIFF") && head.slice(8, 12) === "WEBP";
-  const isPng = head.startsWith("\x89PNG\r\n\x1a\n");
-  const isJpeg = head.startsWith("\xff\xd8\xff");
-  return isWebp || isPng || isJpeg ? null : "must be a WebP, PNG or JPEG image";
+  const n = bin.length;
+  const byte = (i: number) => bin.charCodeAt(i);
+
+  // WebP: "RIFF" <size LE = file length - 8> "WEBP" "VP8 "/"VP8L"/"VP8X"
+  const isWebp =
+    n >= 20 &&
+    bin.startsWith("RIFF") &&
+    bin.slice(8, 12) === "WEBP" &&
+    ["VP8 ", "VP8L", "VP8X"].includes(bin.slice(12, 16)) &&
+    (byte(4) | (byte(5) << 8) | (byte(6) << 16) | (byte(7) << 24)) >>> 0 ===
+      n - 8;
+  // PNG: signature, IHDR first, IEND (with its fixed CRC) last
+  const isPng =
+    n >= 57 &&
+    bin.startsWith("\x89PNG\r\n\x1a\n") &&
+    bin.slice(12, 16) === "IHDR" &&
+    bin.endsWith("\x00\x00\x00\x00IEND\xae\x42\x60\x82");
+  // JPEG: SOI marker first, EOI marker last
+  const isJpeg =
+    n >= 4 && bin.startsWith("\xff\xd8\xff") && bin.endsWith("\xff\xd9");
+  if (!isWebp && !isPng && !isJpeg) {
+    return "must be a complete WebP, PNG or JPEG image";
+  }
+
+  if (SUBMITTED_IMAGE_FORBIDDEN_MARKUP.test(bin)) {
+    return "contains embedded markup or script";
+  }
+  return null;
 }
+
+// Markup that has no business inside an image and marks an attempt to
+// smuggle HTML, SVG or script in one. Tags must look like real tags (name
+// followed by whitespace, ">" or "/"): bare short strings like "<svg" turn up
+// in compressed image data by chance often enough to reject real images.
+const SUBMITTED_IMAGE_FORBIDDEN_MARKUP =
+  /<(script|html|svg|iframe|body|object|embed)[\s>/]|<\?xml|<!doctype|javascript:|\bon(error|load)\s*=/i;
 
 function stripDataUrl(dataUrl: string): string {
   return dataUrl.replace(/^data:[^;]+;base64,/, "");

@@ -1,0 +1,90 @@
+name: Cleanup dApp Submission Branches
+
+# The submit form (/api/submit-dapp) opens a submit/* branch per submission.
+# Nothing removed them afterwards, so rejected and failed attempts piled up,
+# including malicious ones. Deleting the branch loses nothing: a closed PR
+# keeps its commits (refs/pull/<n>/head), so the PR itself is the archive.
+
+on:
+  # Delete the branch as soon as its PR is closed, merged or rejected.
+  pull_request_target:
+    types: [closed]
+  # Sweep branches whose submission never got as far as a PR.
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  on-pr-closed:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      startsWith(github.event.pull_request.head.ref, 'submit/') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      # No checkout: this job never runs code from the PR.
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const ref = context.payload.pull_request.head.ref;
+            try {
+              await github.rest.git.deleteRef({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                ref: `heads/${ref}`,
+              });
+              core.info(`Deleted ${ref}`);
+            } catch (e) {
+              if (e.status === 422 || e.status === 404) {
+                core.info(`${ref} already gone`);
+              } else {
+                throw e;
+              }
+            }
+
+  sweep:
+    if: github.event_name != 'pull_request_target'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const DAY_MS = 24 * 60 * 60 * 1000;
+
+            const branches = (
+              await github.paginate(github.rest.repos.listBranches, {
+                owner,
+                repo,
+                per_page: 100,
+              })
+            ).filter((b) => b.name.startsWith("submit/"));
+
+            const openHeads = new Set(
+              (
+                await github.paginate(github.rest.pulls.list, {
+                  owner,
+                  repo,
+                  state: "open",
+                  per_page: 100,
+                })
+              ).map((p) => p.head.ref),
+            );
+
+            for (const b of branches) {
+              // Never touch a branch that still has an open PR.
+              if (openHeads.has(b.name)) continue;
+              // Give an in-flight submission time to open its PR. The worker
+              // names branches submit/dapp-<slug>-<Date.now()>, so the suffix
+              // is the creation time; the head commit can be much older (a new
+              // branch points at the develop commit it was cut from).
+              const createdMs = Number(b.name.match(/-(\d{13})$/)?.[1]);
+              if (!createdMs || Date.now() - createdMs < DAY_MS) continue;
+
+              await github.rest.git.deleteRef({ owner, repo, ref: `heads/${b.name}` });
+              core.info(`Deleted ${b.name}`);
+            }
