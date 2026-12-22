@@ -59,34 +59,6 @@ export async function signOutUser() {
   }
 }
 
-// Request password reset
-export async function requestPasswordReset(email: string) {
-  try {
-    await authClient.requestPasswordReset({
-      email,
-      redirectTo: "/reset-password", // Page to handle password reset
-    });
-    return { success: true };
-  } catch (error) {
-    console.error("Password reset error:", error);
-    return { success: false, error };
-  }
-}
-
-// Reset password with token
-export async function resetPassword(token: string, newPassword: string) {
-  try {
-    await authClient.resetPassword({
-      newPassword,
-      token,
-    });
-    return { success: true };
-  } catch (error) {
-    console.error("Password reset error:", error);
-    return { success: false, error };
-  }
-}
-
 // Verify email with token
 export async function verifyEmail(token: string) {
   try {
