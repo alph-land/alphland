@@ -74,7 +74,9 @@ export async function getSessionUserId(
     // better-auth stores the token in "better-auth.session_token"
     const match = cookieHeader.match(/better-auth\.session_token=([^;]+)/);
     if (!match) return null;
-    const token = decodeURIComponent(match[1]);
+    // The cookie is signed ("<token>.<signature>"); session.token holds only
+    // the token, which never contains a dot.
+    const token = decodeURIComponent(match[1]).split(".")[0];
     const now = new Date();
     let session: {
       userId: string;
