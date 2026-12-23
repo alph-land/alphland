@@ -5,7 +5,7 @@ import { NotificationMuteToggle } from "../components/NotificationMuteToggle";
 import { SubmissionModal } from "../components/SubmissionModal";
 import { TieredRewardDisplay } from "../components/TieredRewardDisplay";
 import { Bounty } from "../types";
-import { generateTieredRewards } from "../utils/rewardCalculator";
+import { formatAmount, generateTieredRewards } from "../utils/rewardCalculator";
 import { calculateTimeRemaining } from "../utils/timeFormatter";
 import Layout from "@/components/Layout";
 import { apiClient } from "@/lib/api-client";
@@ -486,7 +486,7 @@ export default function BountyDetail({ bounty }: BountyDetailProps) {
                               Place
                             </span>
                             <span className="text-accessible-green font-bold">
-                              {tier.amount.toLocaleString()} {tier.token}
+                              {formatAmount(tier.amount)} {tier.token}
                             </span>
                           </div>
                         ))}

@@ -15,6 +15,10 @@ export interface Bounty {
   description: string;
   reward_amount: number;
   reward_currency: string;
+  /** Which side the sponsor fixed; "usd" means reward_usd is the promise. */
+  denomination?: "alph" | "usd" | null;
+  target_usd?: number | null;
+  reward_usd?: number | null;
   reward_type?: string;
   tier_count?: number;
   difficulty: "beginner" | "intermediate" | "advanced" | "expert";

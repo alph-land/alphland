@@ -3,7 +3,7 @@ import type { Sponsor } from "../types/sponsor.types";
 import type { Submission } from "../types/submission.types";
 import { SubmissionReviewModal } from "../components/SubmissionReviewModal";
 import { BountySubmission } from "@/lib/api-client";
-import { formatBountyReward, submissionTitle } from "../utils";
+import { formatAmount, formatBountyReward, submissionTitle } from "../utils";
 import {
   getBountyDisplayStatus,
   type BountyDisplayStatus,
@@ -810,7 +810,7 @@ export default function SponsorDashboard() {
                     Total Rewards
                   </p>
                   <h3 className="text-3xl sm:text-4xl font-bold text-orange font-barlow">
-                    ${sponsor.total_reward_amount.toLocaleString()}
+                    ${formatAmount(sponsor.total_reward_amount)}
                   </h3>
                 </div>
                 <div className="w-14 h-14 bg-gradient-to-br from-orange/20 to-orange/10 rounded-lg flex items-center justify-center">

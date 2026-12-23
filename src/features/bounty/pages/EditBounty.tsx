@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import Modal from "@/components/Modal/Modal";
 import { toast } from "react-toastify";
-import { generateTieredRewards } from "../utils/rewardCalculator";
+import { formatAmount, generateTieredRewards } from "../utils/rewardCalculator";
 
 interface BountyFormData {
   title: string;
@@ -502,7 +502,7 @@ export default function EditBounty() {
                                     : `${tier.position}th Place`}
                             </span>
                             <span className="font-semibold text-accessible-green font-barlow">
-                              {tier.amount.toLocaleString()} {tier.token} (
+                              {formatAmount(tier.amount)} {tier.token} (
                               {Math.round(tier.percentage * 100)}%)
                             </span>
                           </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { BountyCard } from "../components/BountyCard";
+import { formatAmount, formatBountyReward } from "../utils";
 import Layout from "@/components/Layout";
 import { useSession } from "@/lib/auth-client";
 import { apiClient, Bounty } from "@/lib/api-client";
@@ -475,14 +476,14 @@ export default function BountyList() {
                     <div className="space-y-1">
                       {overview.total_value_usd > 0 && (
                         <p className="text-2xl font-bold text-black dark:text-white">
-                          {overview.total_value_usd.toLocaleString()} USD
+                          {formatAmount(overview.total_value_usd)} USD
                         </p>
                       )}
                       {overview.total_value_alph > 0 && (
                         <p
                           className={`font-bold text-accessible-green ${overview.total_value_usd > 0 ? "text-base" : "text-2xl"}`}
                         >
-                          {overview.total_value_alph.toLocaleString()} ALPH
+                          {formatAmount(overview.total_value_alph)} ALPH
                         </p>
                       )}
                       {overview.total_value_usd === 0 &&
@@ -568,9 +569,12 @@ export default function BountyList() {
                             title={bounty.title}
                             company={bounty.sponsor_name || "Sponsor"}
                             companySlug={bounty.sponsor_slug}
-                            reward={`${bounty.reward_amount?.toLocaleString() || "0"} ${
-                              bounty.reward_currency || "ALPH"
-                            }`}
+                            reward={formatBountyReward({
+                              denomination: bounty.denomination,
+                              amount: bounty.reward_amount ?? 0,
+                              token: bounty.reward_currency,
+                              usd: bounty.target_usd ?? bounty.reward_usd,
+                            })}
                             tags={[
                               bounty.difficulty || "beginner",
                               getStatusTag(),

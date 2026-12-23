@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { submissionTitle } from "../utils";
+import { formatAmount, submissionTitle } from "../utils";
 import {
   X,
   ExternalLink,
@@ -676,7 +676,7 @@ export function SubmissionReviewModal({
                     </span>{" "}
                     bounty with a total of{" "}
                     <span className="text-accessible-green font-bold">
-                      {bounty.reward?.amount?.toLocaleString() || "0"}{" "}
+                      {formatAmount(bounty.reward?.amount)}{" "}
                       {bounty.reward?.token || "ALPH"}
                     </span>
                   </p>
@@ -720,7 +720,7 @@ export function SubmissionReviewModal({
                                     : `${tier.position}th`}
                             </div>
                             <div className="text-sm font-semibold text-accessible-green">
-                              {tier.amount.toLocaleString()} {tier.token}
+                              {formatAmount(tier.amount)} {tier.token}
                             </div>
                           </div>
                         </button>
@@ -758,7 +758,7 @@ export function SubmissionReviewModal({
                   <p className="text-sm text-light-charcoal dark:text-lightgrey">
                     Bounty Value:{" "}
                     <span className="font-bold text-accessible-green text-base">
-                      {getTokenAmount().amount.toLocaleString()}{" "}
+                      {formatAmount(getTokenAmount().amount)}{" "}
                       {getTokenAmount().token}
                     </span>
                   </p>

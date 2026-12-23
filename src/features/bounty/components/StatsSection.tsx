@@ -1,3 +1,5 @@
+import { formatAmount } from "../utils";
+
 interface StatsSectionProps {
   earned?: number;
   alphEarned?: number;
@@ -18,12 +20,12 @@ export function StatsSection({
         <div className="text-center">
           {earned > 0 && (
             <p className="text-2xl font-bold text-accessible-green leading-tight">
-              ${earned.toLocaleString()}
+              ${formatAmount(earned)}
             </p>
           )}
           {alphEarned > 0 && (
             <p className="text-2xl font-bold text-accessible-green leading-tight">
-              {alphEarned.toLocaleString()} ALPH
+              {formatAmount(alphEarned)} ALPH
             </p>
           )}
           {earned === 0 && alphEarned === 0 && (

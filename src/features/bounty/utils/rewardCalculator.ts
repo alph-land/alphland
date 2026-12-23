@@ -57,12 +57,24 @@ export function generateTieredRewards(
   }));
 }
 
+/**
+ * Amounts are often derived from the daily ALPH/USD rate (a USD bounty's ALPH
+ * side, an ALPH bounty's USD side, sums of either), so they carry long
+ * fractions. Bare toLocaleString() keeps three of them ("236.072"); cap every
+ * displayed amount at two.
+ */
+export function formatAmount(amount: number | null | undefined): string {
+  return (Number(amount) || 0).toLocaleString(undefined, {
+    maximumFractionDigits: 2,
+  });
+}
+
 export function formatRewardAmount(amount: number, token: string): string {
-  return `${amount.toLocaleString()} ${token}`;
+  return `${formatAmount(amount)} ${token}`;
 }
 
 export function formatUSDAmount(amount: number): string {
-  return `$${amount.toLocaleString()}`;
+  return `$${formatAmount(amount)}`;
 }
 
 /**
