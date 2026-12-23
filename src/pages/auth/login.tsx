@@ -1,4 +1,7 @@
 import Layout from "@/components/Layout";
+import TurnstileWidget, {
+  TURNSTILE_SITE_KEY,
+} from "@/components/TurnstileWidget";
 import { authClient, useSession } from "@/lib/auth-client";
 import { useRouter } from "next/router";
 import { useState, useEffect } from "react";
@@ -24,6 +27,8 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [otpLoading, setOtpLoading] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileReset, setTurnstileReset] = useState(0);
 
   // Get redirect URL from query params, default to /bounty
   const redirectUrl = (router.query.redirect as string) || "/bounty";
@@ -54,10 +59,12 @@ export default function LoginPage() {
     setError("");
     setOtpLoading(true);
     try {
-      const result = await authClient.emailOtp.sendVerificationOtp({
-        email,
-        type: "sign-in",
-      });
+      const result = await authClient.emailOtp.sendVerificationOtp(
+        { email, type: "sign-in" },
+        turnstileToken
+          ? { headers: { "X-Turnstile-Token": turnstileToken } }
+          : undefined,
+      );
       if (result.error) {
         setError(result.error.message || "Failed to send code");
       } else {
@@ -67,6 +74,8 @@ export default function LoginPage() {
       setError(err.message || "Failed to send code");
     } finally {
       setOtpLoading(false);
+      // A token works once: get a fresh one for the next send or resend.
+      setTurnstileReset((n) => n + 1);
     }
   };
 
@@ -211,9 +220,15 @@ export default function LoginPage() {
                     className="w-full px-4 py-3 rounded-lg border border-border-grey dark:border-dark-charcoal bg-white dark:bg-light-black text-black dark:text-white placeholder-light-charcoal dark:placeholder-lightgrey focus:outline-none focus:ring-2 focus:ring-orange/50"
                   />
                 </div>
+                <TurnstileWidget
+                  onToken={setTurnstileToken}
+                  resetKey={turnstileReset}
+                />
                 <button
                   type="submit"
-                  disabled={otpLoading}
+                  disabled={
+                    otpLoading || (!!TURNSTILE_SITE_KEY && !turnstileToken)
+                  }
                   className="w-full px-4 py-3 rounded-lg bg-orange hover:bg-orange/90 text-white font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {otpLoading ? (

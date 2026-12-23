@@ -7,6 +7,7 @@ import {
   pruneRateLimits,
   rateLimitHit,
 } from "./rate-limit";
+import { checkTurnstile } from "./turnstile";
 
 // Labels public/report/index.html sends ("report" plus the slugged type).
 const REPORT_ISSUE_LABELS = new Set([
@@ -74,6 +75,7 @@ export interface Env {
   GITHUB_BOT_TOKEN?: string; // unused — dApp submissions use GITHUB_ISSUES_TOKEN
   INTERNAL_SECRET?: string; // shared secret for internal Vercel → Worker calls
   COINGECKO_API_KEY?: string; // optional demo key; keyless works at 1 call/day
+  TURNSTILE_SECRET_KEY?: string; // set → login-code requests need a Turnstile token
   BLOCKED_AUTH_EMAILS?: string; // comma-separated emails or @domains refused at sign-up and sign-in
 }
 
@@ -90,7 +92,8 @@ const worker = {
       "Access-Control-Allow-Origin": corsOriginFor(request, env),
       Vary: "Origin",
       "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization, Cookie",
+      "Access-Control-Allow-Headers":
+        "Content-Type, Authorization, Cookie, X-Turnstile-Token",
       "Access-Control-Allow-Credentials": "true", // Required for cookies
     };
 
@@ -116,7 +119,11 @@ const worker = {
       // Handle auth routes - create fresh auth instance per request
       // D1 binding is only available within request context
       if (url.pathname.startsWith("/api/auth/")) {
-        const limited = await checkAuthRateLimit(env, request, url.pathname);
+        // Turnstile before the counter: requests without a valid token must
+        // not use up the victim's daily code allowance.
+        const limited =
+          (await checkTurnstile(env, request, url.pathname)) ??
+          (await checkAuthRateLimit(env, request, url.pathname));
         if (limited) {
           return new Response(JSON.stringify({ error: limited.error }), {
             status: limited.status,

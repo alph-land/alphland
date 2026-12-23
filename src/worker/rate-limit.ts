@@ -78,6 +78,37 @@ export async function pruneRateLimits(env: Env): Promise<void> {
 }
 
 const FIFTEEN_MIN = 15 * 60;
+const ONE_DAY = 24 * 60 * 60;
+
+// Per address: 15-minute burst limits plus a daily ceiling, so a steady
+// attacker gets 30 guesses a day instead of 768.
+const SEND_LIMIT_15MIN = 5;
+const SEND_LIMIT_DAY = 20;
+const CHECK_LIMIT_15MIN = 8;
+const CHECK_LIMIT_DAY = 30;
+
+// Control characters, whitespace, zero-width and bidi marks. None belong in
+// an email address; the attacker used "\0" to get a fresh counter.
+// eslint-disable-next-line no-control-regex
+const INVISIBLE_OR_SPACE =
+  /[\u0000-\u0020\u007f-\u00a0\u00ad\u200b-\u200f\u2028-\u202f\u2060-\u206f\ufeff]/;
+
+/**
+ * Canonical form of an email for counting, or null when it is not a plain
+ * address. Different spellings of one mailbox ("A@x.org", "a+probe@x.org",
+ * fullwidth letters) share one counter; anything with invisible characters
+ * or a trailing dot is rejected outright.
+ */
+export function normalizeEmailKey(raw: string): string | null {
+  const email = raw.trim().normalize("NFKC").toLowerCase();
+  if (INVISIBLE_OR_SPACE.test(email)) return null;
+  const at = email.lastIndexOf("@");
+  if (at <= 0 || at !== email.indexOf("@")) return null;
+  const local = email.slice(0, at).split("+")[0];
+  const domain = email.slice(at + 1);
+  if (!local || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) return null;
+  return `${local}@${domain}`;
+}
 
 // Endpoints that send a code by email: cap per address to stop mail flooding.
 const OTP_SEND_PATHS = new Set([
@@ -110,28 +141,39 @@ export async function checkAuthRateLimit(
   const isCheck = CREDENTIAL_CHECK_PATHS.has(pathname);
   if (!isSend && !isCheck) return null;
 
-  let email = "";
+  let raw = "";
   try {
     const body = (await request.clone().json()) as { email?: unknown };
-    if (typeof body?.email === "string") {
-      email = body.email.trim().toLowerCase();
-    }
+    if (typeof body?.email === "string") raw = body.email;
   } catch {
     // Not JSON: better-auth will reject it itself.
   }
-  if (!email) return null;
+  if (!raw) return null;
+  const email = normalizeEmailKey(raw);
+  if (!email) return { status: 400, error: "Invalid email address." };
 
-  const result = isSend
-    ? await rateLimitHit(env, `otp-send:${email}`, 5, FIFTEEN_MIN)
-    : await rateLimitHit(env, `auth-check:${email}`, 8, FIFTEEN_MIN);
+  const prefix = isSend ? "otp-send" : "auth-check";
+  const [burst, day] = isSend
+    ? [SEND_LIMIT_15MIN, SEND_LIMIT_DAY]
+    : [CHECK_LIMIT_15MIN, CHECK_LIMIT_DAY];
+  const what = isSend ? "Too many codes requested." : "Too many attempts.";
+
+  // Daily first: a request refused by the burst limit still counts toward
+  // the day, so hammering does not buy extra attempts.
+  const daily = await rateLimitHit(env, `${prefix}-day:${email}`, day, ONE_DAY);
+  if (daily === "unavailable") return { status: 503, error: BUSY_MESSAGE };
+  if (daily === "limited") {
+    return { status: 429, error: `${what} Try again tomorrow.` };
+  }
+  const result = await rateLimitHit(
+    env,
+    `${prefix}:${email}`,
+    burst,
+    FIFTEEN_MIN,
+  );
   if (result === "unavailable") return { status: 503, error: BUSY_MESSAGE };
   if (result === "limited") {
-    return {
-      status: 429,
-      error: isSend
-        ? "Too many codes requested. Try again in 15 minutes."
-        : "Too many attempts. Try again in 15 minutes.",
-    };
+    return { status: 429, error: `${what} Try again in 15 minutes.` };
   }
   return null;
 }
