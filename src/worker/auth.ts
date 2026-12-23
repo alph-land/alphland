@@ -21,6 +21,7 @@ import { emailOTP } from "better-auth/plugins";
 import { Kysely } from "kysely";
 import { D1Dialect } from "kysely-d1";
 import { Resend } from "resend";
+import { checkGlobalSignupLimit } from "./rate-limit";
 
 // Import Cloudflare Worker types
 type D1Database = any;
@@ -468,6 +469,16 @@ export function createAuth(
               throw new APIError("FORBIDDEN", {
                 message: "This email cannot be used to sign up.",
               });
+            }
+            // Site-wide cap last, so refused emails do not use it up.
+            const limited = await checkGlobalSignupLimit({ DB: db });
+            if (limited) {
+              throw new APIError(
+                limited.status === 429
+                  ? "TOO_MANY_REQUESTS"
+                  : "SERVICE_UNAVAILABLE",
+                { message: limited.error },
+              );
             }
           },
           after: async (user) => {

@@ -14,8 +14,11 @@ const CREATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS rate_limits (
   window_start INTEGER NOT NULL
 )`;
 
+// Only the D1 binding is needed, so auth.ts can pass its own database.
+type DbEnv = Pick<Env, "DB">;
+
 async function incrementWindow(
-  env: Env,
+  env: DbEnv,
   key: string,
   windowSec: number,
 ): Promise<number> {
@@ -43,7 +46,7 @@ export type RateLimitResult = "ok" | "limited" | "unavailable";
  * lets the request through, since it only caps volume.
  */
 export async function rateLimitHit(
-  env: Env,
+  env: DbEnv,
   key: string,
   limit: number,
   windowSec: number,
@@ -78,7 +81,21 @@ export async function pruneRateLimits(env: Env): Promise<void> {
 }
 
 const FIFTEEN_MIN = 15 * 60;
+const ONE_HOUR = 60 * 60;
 const ONE_DAY = 24 * 60 * 60;
+
+// Site-wide ceilings. Before December 2026 the busiest day had 3 code emails
+// and 9 new accounts, so these leave ample room for real users while keeping
+// a flood from using up the Resend quota or filling the user table. Raise
+// them ahead of an event expected to bring many new users at once.
+export const GLOBAL_SEND_LIMIT_HOUR = 30;
+export const GLOBAL_SEND_LIMIT_DAY = 150;
+export const GLOBAL_SIGNUP_LIMIT_HOUR = 20;
+export const GLOBAL_SIGNUP_LIMIT_DAY = 60;
+
+// A code lives 5 minutes and the send counter's window is 15, so a window
+// that started within the last 20 minutes covers every code still valid.
+const CODE_SENT_LOOKBACK = 20 * 60;
 
 // Per address: 15-minute burst limits plus a daily ceiling, so a steady
 // attacker gets 30 guesses a day instead of 768.
@@ -127,6 +144,72 @@ const CREDENTIAL_CHECK_PATHS = new Set([
 ]);
 
 /**
+ * Whether a code was sent to `email` recently enough to still be valid.
+ * A single read: a guess for an address nobody asked a code for is refused
+ * without writing anything, so random-email floods cannot use up D1 writes.
+ * Throws when D1 fails; the caller answers 503.
+ */
+async function codeSentRecently(env: DbEnv, email: string): Promise<boolean> {
+  const cutoff = Math.floor(Date.now() / 1000) - CODE_SENT_LOOKBACK;
+  try {
+    const row = await env.DB.prepare(
+      "SELECT window_start FROM rate_limits WHERE key = ?1 AND window_start > ?2",
+    )
+      .bind(`otp-send:${email}`, cutoff)
+      .first();
+    return row != null;
+  } catch (err) {
+    // Missing table: nothing was ever sent.
+    if (String(err).includes("no such table")) return false;
+    throw err;
+  }
+}
+
+/** Same body better-auth sends for a wrong code, so callers learn nothing. */
+const INVALID_OTP = { status: 400, error: "Invalid OTP", code: "INVALID_OTP" };
+
+/**
+ * Site-wide caps, checked hourly and daily. Returns the error to send, or
+ * null when within both.
+ */
+async function globalLimit(
+  env: DbEnv,
+  prefix: string,
+  hourLimit: number,
+  dayLimit: number,
+  message: string,
+): Promise<{ status: number; error: string } | null> {
+  for (const [key, limit, windowSec] of [
+    [`${prefix}-day`, dayLimit, ONE_DAY],
+    [`${prefix}-hour`, hourLimit, ONE_HOUR],
+  ] as const) {
+    const result = await rateLimitHit(env, key, limit, windowSec);
+    if (result === "unavailable") return { status: 503, error: BUSY_MESSAGE };
+    if (result === "limited") {
+      console.error(`[rate-limit] site-wide limit reached: ${key}`);
+      return { status: 429, error: message };
+    }
+  }
+  return null;
+}
+
+/**
+ * Site-wide cap on new accounts (code and Google sign-up alike). Called from
+ * better-auth's user.create.before hook. Returns the error, or null.
+ */
+export function checkGlobalSignupLimit(
+  env: DbEnv,
+): Promise<{ status: number; error: string } | null> {
+  return globalLimit(
+    env,
+    "global-signup",
+    GLOBAL_SIGNUP_LIMIT_HOUR,
+    GLOBAL_SIGNUP_LIMIT_DAY,
+    "Sign-ups are temporarily paused. Please try again later.",
+  );
+}
+
+/**
  * Per-email limits on better-auth's email-OTP and password endpoints.
  * Returns the error response to send (429 over the limit, 503 when the
  * limiter is unavailable), or null to let the request through.
@@ -135,7 +218,7 @@ export async function checkAuthRateLimit(
   env: Env,
   request: Request,
   pathname: string,
-): Promise<{ status: number; error: string } | null> {
+): Promise<{ status: number; error: string; code?: string } | null> {
   if (request.method !== "POST") return null;
   const isSend = OTP_SEND_PATHS.has(pathname);
   const isCheck = CREDENTIAL_CHECK_PATHS.has(pathname);
@@ -151,6 +234,19 @@ export async function checkAuthRateLimit(
   if (!raw) return null;
   const email = normalizeEmailKey(raw);
   if (!email) return { status: 400, error: "Invalid email address." };
+
+  // No code was sent to this address: the guess cannot be right, so refuse
+  // it before any counter is written.
+  if (isCheck) {
+    let sent: boolean;
+    try {
+      sent = await codeSentRecently(env, email);
+    } catch (err) {
+      console.error("[rate-limit] D1 error, code lookup unavailable:", err);
+      return { status: 503, error: BUSY_MESSAGE };
+    }
+    if (!sent) return INVALID_OTP;
+  }
 
   const prefix = isSend ? "otp-send" : "auth-check";
   const [burst, day] = isSend
@@ -174,6 +270,17 @@ export async function checkAuthRateLimit(
   if (result === "unavailable") return { status: 503, error: BUSY_MESSAGE };
   if (result === "limited") {
     return { status: 429, error: `${what} Try again in 15 minutes.` };
+  }
+
+  // Only sends that would really go out count toward the site-wide cap.
+  if (isSend) {
+    return globalLimit(
+      env,
+      "global-otp-send",
+      GLOBAL_SEND_LIMIT_HOUR,
+      GLOBAL_SEND_LIMIT_DAY,
+      "Too many login requests right now. Please try again later or sign in with Google.",
+    );
   }
   return null;
 }

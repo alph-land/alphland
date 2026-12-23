@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   checkAuthRateLimit,
+  checkGlobalSignupLimit,
+  GLOBAL_SEND_LIMIT_DAY,
+  GLOBAL_SEND_LIMIT_HOUR,
+  GLOBAL_SIGNUP_LIMIT_DAY,
+  GLOBAL_SIGNUP_LIMIT_HOUR,
   normalizeEmailKey,
   rateLimitHit,
 } from "../../src/worker/rate-limit";
@@ -129,6 +134,7 @@ describe("checkAuthRateLimit email handling", () => {
     const { env, keys } = keyedEnv({});
     await checkAuthRateLimit(env, otpCheck("Victim+x@Example.com"), CHECK_PATH);
     expect(keys).toEqual([
+      "otp-send:victim@example.com",
       "auth-check-day:victim@example.com",
       "auth-check:victim@example.com",
     ]);
@@ -171,6 +177,181 @@ describe("checkAuthRateLimit email handling", () => {
       path,
     );
     expect(res?.status).toBe(429);
+  });
+});
+
+/**
+ * D1 stand-in that tells reads from counter writes. `sent` lists the
+ * addresses that were sent a code; `counts` is what each counter returns.
+ */
+function d1(opts: {
+  sent?: string[];
+  counts?: Record<string, number>;
+  lookupError?: Error;
+}) {
+  const reads: string[] = [];
+  const writes: string[] = [];
+  return {
+    reads,
+    writes,
+    env: {
+      DB: {
+        prepare: (sql: string) => ({
+          bind: (key: string) => {
+            const isRead = sql.trimStart().startsWith("SELECT");
+            (isRead ? reads : writes).push(key);
+            return {
+              first: async () => {
+                if (isRead) {
+                  if (opts.lookupError) throw opts.lookupError;
+                  return opts.sent?.some((e) => key === `otp-send:${e}`)
+                    ? { window_start: 1 }
+                    : null;
+                }
+                return { count: opts.counts?.[key] ?? 1 };
+              },
+            };
+          },
+          run: async () => ({}),
+        }),
+      },
+    } as any,
+  };
+}
+
+function otpSend(email = "victim@example.com") {
+  return new Request("https://x/api/auth/email-otp/send-verification-otp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, type: "sign-in" }),
+  });
+}
+const SEND_PATH = "/api/auth/email-otp/send-verification-otp";
+
+describe("code checks for addresses that were not sent a code", () => {
+  it("refuses with better-auth's wrong-code error and writes nothing", async () => {
+    const db = d1({ sent: [] });
+    const res = await checkAuthRateLimit(db.env, otpCheck(), CHECK_PATH);
+    expect(res).toEqual({
+      status: 400,
+      error: "Invalid OTP",
+      code: "INVALID_OTP",
+    });
+    expect(db.reads).toEqual(["otp-send:victim@example.com"]);
+    expect(db.writes).toEqual([]);
+  });
+
+  it("guards every code and password endpoint the same way", async () => {
+    for (const path of [
+      "/api/auth/sign-in/email-otp",
+      "/api/auth/email-otp/verify-email",
+      "/api/auth/email-otp/reset-password",
+      "/api/auth/sign-in/email",
+    ]) {
+      const db = d1({ sent: [] });
+      const res = await checkAuthRateLimit(db.env, otpCheck(), path);
+      expect(res?.code).toBe("INVALID_OTP");
+      expect(db.writes).toEqual([]);
+    }
+  });
+
+  it("counts the guess as usual once a code was sent, +tag included", async () => {
+    const db = d1({ sent: ["victim@example.com"] });
+    const res = await checkAuthRateLimit(
+      db.env,
+      otpCheck("victim+x@example.com"),
+      CHECK_PATH,
+    );
+    expect(res).toBe(null);
+    expect(db.writes).toEqual([
+      "auth-check-day:victim@example.com",
+      "auth-check:victim@example.com",
+    ]);
+  });
+
+  it("treats a missing rate_limits table as no code sent", async () => {
+    const db = d1({
+      lookupError: new Error("D1_ERROR: no such table: rate_limits"),
+    });
+    const res = await checkAuthRateLimit(db.env, otpCheck(), CHECK_PATH);
+    expect(res?.code).toBe("INVALID_OTP");
+  });
+
+  it("returns 503 when the lookup fails for another reason", async () => {
+    const db = d1({ lookupError: new Error("D1 down") });
+    const res = await checkAuthRateLimit(db.env, otpCheck(), CHECK_PATH);
+    expect(res?.status).toBe(503);
+    expect(db.writes).toEqual([]);
+  });
+});
+
+describe("site-wide cap on code emails", () => {
+  it("lets a send through within both caps", async () => {
+    const db = d1({});
+    expect(await checkAuthRateLimit(db.env, otpSend(), SEND_PATH)).toBe(null);
+    expect(db.writes).toEqual([
+      "otp-send-day:victim@example.com",
+      "otp-send:victim@example.com",
+      "global-otp-send-day",
+      "global-otp-send-hour",
+    ]);
+  });
+
+  it("refuses over the hourly cap", async () => {
+    const db = d1({
+      counts: { "global-otp-send-hour": GLOBAL_SEND_LIMIT_HOUR + 1 },
+    });
+    const res = await checkAuthRateLimit(db.env, otpSend(), SEND_PATH);
+    expect(res?.status).toBe(429);
+    expect(res?.error).toMatch(/Google/);
+  });
+
+  it("refuses over the daily cap", async () => {
+    const db = d1({
+      counts: { "global-otp-send-day": GLOBAL_SEND_LIMIT_DAY + 1 },
+    });
+    const res = await checkAuthRateLimit(db.env, otpSend(), SEND_PATH);
+    expect(res?.status).toBe(429);
+  });
+
+  it("does not count sends the per-email limit already refused", async () => {
+    const db = d1({ counts: { "otp-send:victim@example.com": 6 } });
+    const res = await checkAuthRateLimit(db.env, otpSend(), SEND_PATH);
+    expect(res?.status).toBe(429);
+    expect(db.writes.some((k) => k.startsWith("global-"))).toBe(false);
+  });
+
+  it("does not apply to code checks", async () => {
+    const db = d1({ sent: ["victim@example.com"] });
+    await checkAuthRateLimit(db.env, otpCheck(), CHECK_PATH);
+    expect(db.writes.some((k) => k.startsWith("global-"))).toBe(false);
+  });
+});
+
+describe("checkGlobalSignupLimit", () => {
+  it("allows sign-ups within both caps", async () => {
+    expect(await checkGlobalSignupLimit(d1({}).env)).toBe(null);
+  });
+
+  it("refuses over the hourly cap", async () => {
+    const db = d1({
+      counts: { "global-signup-hour": GLOBAL_SIGNUP_LIMIT_HOUR + 1 },
+    });
+    const res = await checkGlobalSignupLimit(db.env);
+    expect(res?.status).toBe(429);
+    expect(res?.error).toMatch(/paused/);
+  });
+
+  it("refuses over the daily cap", async () => {
+    const db = d1({
+      counts: { "global-signup-day": GLOBAL_SIGNUP_LIMIT_DAY + 1 },
+    });
+    expect((await checkGlobalSignupLimit(db.env))?.status).toBe(429);
+  });
+
+  it("refuses with 503 when the counter is unavailable", async () => {
+    const res = await checkGlobalSignupLimit(fakeEnv(new Error("D1 down")));
+    expect(res?.status).toBe(503);
   });
 });
 

@@ -125,10 +125,20 @@ const worker = {
           (await checkTurnstile(env, request, url.pathname)) ??
           (await checkAuthRateLimit(env, request, url.pathname));
         if (limited) {
-          return new Response(JSON.stringify({ error: limited.error }), {
-            status: limited.status,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          });
+          // `message` and `code` match better-auth's own error body, which
+          // is what the login page reads (result.error.message).
+          const code = "code" in limited ? limited.code : undefined;
+          return new Response(
+            JSON.stringify({
+              error: limited.error,
+              message: limited.error,
+              code,
+            }),
+            {
+              status: limited.status,
+              headers: { ...corsHeaders, "Content-Type": "application/json" },
+            },
+          );
         }
         try {
           const auth = createAuth(
