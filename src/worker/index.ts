@@ -56,6 +56,7 @@ import {
 import { getBountyDisplayStatus } from "@/features/bounty/utils/bountyStatus";
 import { bountySlug } from "@/features/bounty/utils/validators";
 import { runBountyReminders } from "./reminders";
+import { ensureDefaultUsername } from "./default-username";
 
 // Type definition for D1Database (fallback for when @cloudflare/workers-types is not available)
 type D1Database = any;
@@ -2788,6 +2789,18 @@ async function handleUsersAPI(
           .bind(userId)
           .first();
         console.log("[GET /api/users/me] New profile created");
+      }
+
+      // Sign-up normally sets a default username; fill one in if it didn't.
+      if (profile && !profile.username) {
+        const username = await ensureDefaultUsername(
+          env.DB,
+          userId,
+          session.user.email,
+        );
+        if (username) {
+          profile = { ...profile, username, is_default_username: 1 };
+        }
       }
 
       console.log(
