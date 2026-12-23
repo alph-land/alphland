@@ -16,6 +16,7 @@
  *    - Worker sets cookie, which appears on localhost:3000 domain
  */
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins";
 import { Kysely } from "kysely";
 import { D1Dialect } from "kysely-d1";
@@ -62,6 +63,44 @@ export function corsOriginFor(
   const trusted = getTrustedOrigins(env);
   const origin = request.headers.get("Origin");
   return origin && trusted.includes(origin) ? origin : trusted[0];
+}
+
+/**
+ * Google Cloud service-account addresses (…@<project>.iam.gserviceaccount.com).
+ * They are machine identities that can still complete Google OAuth, so they
+ * are refused at sign-up.
+ */
+export function isServiceAccountEmail(
+  email: string | null | undefined,
+): boolean {
+  const domain = (email ?? "").trim().toLowerCase().split("@").pop() ?? "";
+  return (
+    domain === "iam.gserviceaccount.com" ||
+    domain.endsWith(".iam.gserviceaccount.com") ||
+    domain === "gserviceaccount.com" ||
+    domain.endsWith(".gserviceaccount.com")
+  );
+}
+
+/**
+ * Whether the user is banned. A missing is_banned column (migration 022 not
+ * applied) means nobody is banned, so it does not block sign-in.
+ */
+async function isUserBanned(
+  kysely: Kysely<any>,
+  userId: string,
+): Promise<boolean> {
+  try {
+    const row = await kysely
+      .selectFrom("user")
+      .select("is_banned")
+      .where("id", "=", userId)
+      .executeTakeFirst();
+    return Number(row?.is_banned ?? 0) === 1;
+  } catch (error: any) {
+    if (String(error?.message ?? "").includes("no such column")) return false;
+    throw error;
+  }
 }
 
 /**
@@ -358,10 +397,31 @@ export function createAuth(
       },
     },
 
-    // Database hooks for auto-generating default username on user creation
+    // Database hooks: block service accounts and banned users, and
+    // auto-generate a default username on user creation
     databaseHooks: {
+      session: {
+        create: {
+          // A banned user must not get a new session, whatever the sign-in method.
+          before: async (session) => {
+            if (await isUserBanned(kysely, session.userId)) {
+              throw new APIError("FORBIDDEN", {
+                message: "This account has been suspended.",
+              });
+            }
+          },
+        },
+      },
       user: {
         create: {
+          // Google service accounts are machine identities, not people.
+          before: async (user) => {
+            if (isServiceAccountEmail(user.email)) {
+              throw new APIError("FORBIDDEN", {
+                message: "Service accounts cannot sign up.",
+              });
+            }
+          },
           after: async (user) => {
             const maxRetries = 3;
             for (let attempt = 0; attempt < maxRetries; attempt++) {

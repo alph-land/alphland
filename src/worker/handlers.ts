@@ -46,7 +46,8 @@ export async function isGodUser(env: Env, userId: string): Promise<boolean> {
 /**
  * Resolves the requester's userId from the better-auth session cookie.
  * Returns null if there's no cookie, the token doesn't match a live
- * session, or the session has expired. This is the single source of truth
+ * session, the session has expired, or the user is banned (so a ban also
+ * ends sessions that already exist). This is the single source of truth
  * for "who is actually making this request" — never trust a client-supplied
  * user_id for authorization decisions, only for authorization *targets*.
  */
@@ -60,12 +61,26 @@ export async function getSessionUserId(
     const match = cookieHeader.match(/better-auth\.session_token=([^;]+)/);
     if (!match) return null;
     const token = decodeURIComponent(match[1]);
-    const session = (await env.DB.prepare(
-      "SELECT userId FROM session WHERE token = ? AND expiresAt > ?",
-    )
-      .bind(token, Date.now())
-      .first()) as { userId: string } | null;
-    return session?.userId ?? null;
+    let session: { userId: string; is_banned?: number | null } | null;
+    try {
+      session = (await env.DB.prepare(
+        `SELECT userId,
+           (SELECT is_banned FROM user WHERE user.id = session.userId) AS is_banned
+         FROM session WHERE token = ? AND expiresAt > ?`,
+      )
+        .bind(token, Date.now())
+        .first()) as typeof session;
+    } catch (error: any) {
+      // is_banned missing (migration 022 not applied): nobody is banned yet.
+      if (!String(error?.message ?? "").includes("no such column")) throw error;
+      session = (await env.DB.prepare(
+        "SELECT userId FROM session WHERE token = ? AND expiresAt > ?",
+      )
+        .bind(token, Date.now())
+        .first()) as typeof session;
+    }
+    if (!session || Number(session.is_banned ?? 0) === 1) return null;
+    return session.userId;
   } catch {
     return null;
   }
