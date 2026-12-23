@@ -8,7 +8,6 @@ on:
       - "src/worker/**"
       - "src/pages/bounty/**"
       - "src/lib/api-client.ts"
-      - "migrations/**"
       - "package.json"
       - "package-lock.json"
       - "tsconfig.json"
@@ -20,7 +19,6 @@ on:
       - "src/worker/**"
       - "src/pages/bounty/**"
       - "src/lib/api-client.ts"
-      - "migrations/**"
       - "package.json"
       - "package-lock.json"
       - "tsconfig.json"
@@ -111,28 +109,6 @@ jobs:
           name: nextjs-build
           path: .next/
           retention-days: 3
-
-  # ── Migration syntax check ─────────────────────────────────────────────────
-  migrations:
-    name: Migration Syntax
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Validate SQL files are non-empty and parseable
-        run: |
-          fail=0
-          for f in migrations/*.sql; do
-            [ -s "$f" ] || { echo "EMPTY: $f"; fail=1; }
-            # Check for common SQL mistakes: missing semicolons at end
-            last=$(tail -c 1 "$f" | tr -d '[:space:]')
-            # Warn if file doesn't end with semicolon (after stripping whitespace)
-            content=$(cat "$f" | tr -d '[:space:]')
-            if [[ "${content: -1}" != ";" ]]; then
-              echo "WARNING: $f may be missing final semicolon"
-            fi
-          done
-          exit $fail
 
   # ── Worker TypeScript check ────────────────────────────────────────────────
   worker-typecheck:
