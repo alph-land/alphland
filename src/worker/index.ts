@@ -74,6 +74,7 @@ export interface Env {
   GITHUB_BOT_TOKEN?: string; // unused — dApp submissions use GITHUB_ISSUES_TOKEN
   INTERNAL_SECRET?: string; // shared secret for internal Vercel → Worker calls
   COINGECKO_API_KEY?: string; // optional demo key; keyless works at 1 call/day
+  BLOCKED_AUTH_EMAILS?: string; // comma-separated emails or @domains refused at sign-up and sign-in
 }
 
 // Note: Do NOT cache auth instance globally
@@ -133,6 +134,7 @@ const worker = {
               APP_URL: env.APP_URL,
               RESEND_API_KEY: env.RESEND_API_KEY,
               FROM_EMAIL: env.FROM_EMAIL,
+              BLOCKED_AUTH_EMAILS: env.BLOCKED_AUTH_EMAILS,
             },
             _ctx, // Pass ExecutionContext for background email sending
           );
@@ -2722,6 +2724,7 @@ async function handleUsersAPI(
           APP_URL: env.APP_URL,
           RESEND_API_KEY: env.RESEND_API_KEY,
           FROM_EMAIL: env.FROM_EMAIL,
+          BLOCKED_AUTH_EMAILS: env.BLOCKED_AUTH_EMAILS,
         },
         ctx, // Pass ExecutionContext for background tasks
       );
@@ -2972,6 +2975,7 @@ async function handleUsersAPI(
         APP_URL: env.APP_URL,
         RESEND_API_KEY: env.RESEND_API_KEY,
         FROM_EMAIL: env.FROM_EMAIL,
+        BLOCKED_AUTH_EMAILS: env.BLOCKED_AUTH_EMAILS,
       },
       ctx,
     );
@@ -3249,6 +3253,7 @@ async function handleUsersAPI(
           APP_URL: env.APP_URL,
           RESEND_API_KEY: env.RESEND_API_KEY,
           FROM_EMAIL: env.FROM_EMAIL,
+          BLOCKED_AUTH_EMAILS: env.BLOCKED_AUTH_EMAILS,
         },
         ctx,
       );
@@ -3295,6 +3300,7 @@ async function handleUsersAPI(
           APP_URL: env.APP_URL,
           RESEND_API_KEY: env.RESEND_API_KEY,
           FROM_EMAIL: env.FROM_EMAIL,
+          BLOCKED_AUTH_EMAILS: env.BLOCKED_AUTH_EMAILS,
         },
         ctx,
       );
@@ -3435,6 +3441,7 @@ async function handleUsersAPI(
           APP_URL: env.APP_URL,
           RESEND_API_KEY: env.RESEND_API_KEY,
           FROM_EMAIL: env.FROM_EMAIL,
+          BLOCKED_AUTH_EMAILS: env.BLOCKED_AUTH_EMAILS,
         },
         ctx,
       );

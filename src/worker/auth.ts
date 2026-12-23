@@ -37,6 +37,7 @@ export interface AuthEnv {
   APP_URL?: string;
   RESEND_API_KEY?: string;
   FROM_EMAIL?: string;
+  BLOCKED_AUTH_EMAILS?: string;
 }
 
 /**
@@ -83,24 +84,58 @@ export function isServiceAccountEmail(
 }
 
 /**
- * Whether the user is banned. A missing is_banned column (migration 022 not
- * applied) means nobody is banned, so it does not block sign-in.
+ * Whether the email is on BLOCKED_AUTH_EMAILS: a comma- or newline-separated
+ * list of exact addresses ("someone@example.com") or whole domains
+ * ("@example.com"), matched case-insensitively. Unset or empty blocks nobody.
  */
-async function isUserBanned(
+export function isBlockedAuthEmail(
+  email: string | null | undefined,
+  blockedList: string | null | undefined,
+): boolean {
+  const address = (email ?? "").trim().toLowerCase();
+  if (!address || !blockedList) return false;
+  const domain = address.includes("@")
+    ? address.slice(address.lastIndexOf("@"))
+    : null;
+  return blockedList
+    .split(/[\s,]+/)
+    .map((entry) => entry.trim().toLowerCase())
+    .some(
+      (entry) =>
+        entry !== "" &&
+        (entry === address || (entry.startsWith("@") && entry === domain)),
+    );
+}
+
+/**
+ * Whether the user may not get a session: banned, or their email is on
+ * BLOCKED_AUTH_EMAILS. A missing is_banned column (migration 022 not applied)
+ * means nobody is banned, so only the blocklist applies then.
+ */
+async function isSignInRefused(
   kysely: Kysely<any>,
   userId: string,
+  blockedList: string | undefined,
 ): Promise<boolean> {
+  let row: { email?: string | null; is_banned?: number | null } | undefined;
   try {
-    const row = await kysely
+    row = await kysely
       .selectFrom("user")
-      .select("is_banned")
+      .select(["email", "is_banned"])
       .where("id", "=", userId)
       .executeTakeFirst();
-    return Number(row?.is_banned ?? 0) === 1;
   } catch (error: any) {
-    if (String(error?.message ?? "").includes("no such column")) return false;
-    throw error;
+    if (!String(error?.message ?? "").includes("no such column")) throw error;
+    row = await kysely
+      .selectFrom("user")
+      .select("email")
+      .where("id", "=", userId)
+      .executeTakeFirst();
   }
+  return (
+    Number(row?.is_banned ?? 0) === 1 ||
+    isBlockedAuthEmail(row?.email, blockedList)
+  );
 }
 
 /**
@@ -397,14 +432,21 @@ export function createAuth(
       },
     },
 
-    // Database hooks: block service accounts and banned users, and
-    // auto-generate a default username on user creation
+    // Database hooks: block service accounts, blocklisted emails and banned
+    // users, and auto-generate a default username on user creation
     databaseHooks: {
       session: {
         create: {
-          // A banned user must not get a new session, whatever the sign-in method.
+          // A banned or blocklisted user must not get a new session,
+          // whatever the sign-in method.
           before: async (session) => {
-            if (await isUserBanned(kysely, session.userId)) {
+            if (
+              await isSignInRefused(
+                kysely,
+                session.userId,
+                env.BLOCKED_AUTH_EMAILS,
+              )
+            ) {
               throw new APIError("FORBIDDEN", {
                 message: "This account has been suspended.",
               });
@@ -414,11 +456,17 @@ export function createAuth(
       },
       user: {
         create: {
-          // Google service accounts are machine identities, not people.
+          // Google service accounts are machine identities, not people;
+          // blocklisted emails may not create an account either.
           before: async (user) => {
             if (isServiceAccountEmail(user.email)) {
               throw new APIError("FORBIDDEN", {
                 message: "Service accounts cannot sign up.",
+              });
+            }
+            if (isBlockedAuthEmail(user.email, env.BLOCKED_AUTH_EMAILS)) {
+              throw new APIError("FORBIDDEN", {
+                message: "This email cannot be used to sign up.",
               });
             }
           },
