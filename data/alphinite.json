@@ -1,0 +1,38 @@
+{
+  "name": "Alphinite",
+  "description": "Alphinite is a free clicker set in the Alephium universe.\n\nClick the block, buy your first office mouse, then grow your mine: laptops, ASICs, and machines that physics would rather not discuss. xx machines, xxx medals, challenge forks, a token market and a terminal that hides a few secrets.\n\nA wonderfull cat (owner will recognize him) just check the work done. \n\nThere is also a story hidden.\n\nNo wallet, no sign-up, no real crypto: every Alph in the game is imaginary. Your save stays in your browser, and you can export it at any time. \n\nMade for desktop browsers.\n\nAlphinite refer to that tail emission which makes Alephium infinite.\n\nMobile will come. when ? Soooon.",
+  "short_description": "cookie-clicker clone in the Alephium universe, Have fun !",
+  "tags": [
+    "Games"
+  ],
+  "verified": false,
+  "dotw": false,
+  "councils_choice": false,
+  "links": {
+    "website": "https://spikeblack-alph.github.io/AlphInite/",
+    "careers": "",
+    "twitter": "",
+    "telegram": "@Spike_Black",
+    "discord": "",
+    "docs": "",
+    "github": "https://github.com/SpikeBlack-Alph",
+    "youtube": "",
+    "medium": "",
+    "mirror": "",
+    "linkedin": ""
+  },
+  "twitterName": "",
+  "teamInfo": {
+    "contactEmail": "",
+    "founded": "2024-10-01T00:00:00.000Z",
+    "anonymous": true
+  },
+  "media": {
+    "logoUrl": "/dapps/alphinite/alphinite-logo.webp",
+    "bannerUrl": "/dapps/alphinite/alphinite-banner.webp",
+    "previewUrl": "/dapps/alphinite/alphinite-preview.webp"
+  },
+  "contracts": [],
+  "audits": [],
+  "tokens": []
+}
