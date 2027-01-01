@@ -1,0 +1,38 @@
+{
+  "name": "Spinytail Arcade",
+  "description": "A small online arcade with four quick games.\n\nEach game costs 0.5 ALPH, plus a 0.1 ALPH deposit you get back. Beat the high score and you win about half the pot, sent to your wallet about 30 minutes later.",
+  "short_description": "Small online arcade with four quick games",
+  "tags": [
+    "Games"
+  ],
+  "verified": false,
+  "dotw": false,
+  "councils_choice": false,
+  "links": {
+    "website": "https://arcade.spinytail.com/",
+    "careers": "",
+    "twitter": "",
+    "telegram": "",
+    "discord": "",
+    "docs": "https://arcade.spinytail.com/#/fair",
+    "github": "",
+    "youtube": "",
+    "medium": "",
+    "mirror": "",
+    "linkedin": ""
+  },
+  "twitterName": "",
+  "teamInfo": {
+    "contactEmail": "",
+    "founded": "2024-10-10T00:00:00.000Z",
+    "anonymous": false
+  },
+  "media": {
+    "logoUrl": "/dapps/spinytail-arcade/spinytail-arcade-logo.webp",
+    "bannerUrl": "/dapps/spinytail-arcade/spinytail-arcade-banner.webp",
+    "previewUrl": "/dapps/spinytail-arcade/spinytail-arcade-preview.webp"
+  },
+  "contracts": [],
+  "audits": [],
+  "tokens": []
+}
